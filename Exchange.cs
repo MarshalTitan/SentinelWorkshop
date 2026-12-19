@@ -1,0 +1,241 @@
+using Newtonsoft.Json;
+
+namespace SentinelWorkshop;
+
+public sealed partial class Journal
+{
+    public List<FarmProfile> Farms = [];
+    [JsonProperty(ObjectCreationHandling=ObjectCreationHandling.Replace)]
+    public List<Shopping> Lists = [new()];
+    public Ticket? Pending;
+    public long GilLimit;
+    public long GilSpent;
+    public bool BuyMaterials;
+    public string LastReceipt = "";
+}
+public sealed class FarmProfile
+{
+    public Guid Id = Guid.NewGuid(), List;
+    public string Name = "New scrip run";
+    public uint Recipe, Currency, Shop;
+    public int Batch = 5, Free = 5, Tier, Inn, Threshold = 90, Cycles = 1, MaxEarned, Minutes, MaxItems;
+    public bool StopAtCap = true, StopWhenPurchased;
+    internal bool Done(Order o, DateTimeOffset now, bool atCap, bool bought) =>
+        (StopAtCap && atCap) || (StopWhenPurchased && bought) || (Cycles > 0 && o.Cycles >= Cycles) ||
+        (MaxEarned > 0 && o.Earned >= MaxEarned) || (MaxItems > 0 && o.Sent >= MaxItems) ||
+        (Minutes > 0 && o.Began != null && (now - o.Began.Value).TotalMinutes >= Minutes);
+}
+public sealed class Shopping
+{
+    public Guid Id = Guid.NewGuid();
+    public string Name = "Workshop";
+    public List<Wish> Items = [];
+}
+public enum Trigger { AtThreshold, AvoidCap, AfterBatch, Affordable, End, Material }
+public sealed class Wish
+{
+    public Guid Id = Guid.NewGuid();
+    public string Name = "", Vendor = "";
+    public uint Item, Shop, Currency, Territory;
+    public int Cost, Yield = 1, Quantity = 1, Spent, Purchased, Reserve, Limit;
+    public bool Enabled, Partial, Maintain, SkipOwned = true;
+    public Trigger When;
+    public int Remaining(int held) => Math.Max(0,Quantity-(Maintain?held:Purchased));
+    public int Next(int held, int balance, int missing = int.MaxValue, bool? owned = null)
+    {
+        if (!Enabled || SkipOwned && owned == true || Cost <= 0 || Yield <= 0 || Yield > 9999 || Reserve < 0 ||
+            Limit <= 0 || Spent < 0 || Purchased < 0 || Quantity < 1 || Quantity > 999999) return 0;
+        var qty = Math.Min(missing, Remaining(held));
+        var funds = Math.Min((long)Limit - Spent, (long)balance - Reserve);
+        int units = (int)Math.Min(99, Math.Max(0,Math.Min(funds/Cost,qty/Yield)));
+        return Partial || units*Yield == qty ? units*Yield : 0;
+    }
+}
+public sealed record Ticket(Guid Id, Guid Wish, Guid Order, uint Item, uint Currency, int Quantity, int Limit, bool TurnIn, uint Shop=0);
+internal sealed record Offer(uint Item, string Name, uint Shop, string Vendor, uint Currency, int Cost, int Yield,
+    int Held, bool? Owned, int? Balance, int? Cap, uint Territory, int Low=0, int Mid=0, int High=0, int First=0, int Second=0, int Third=0);
+internal sealed record Reply(string Status, string Message, Guid Id, int? Balance, int? Cap, int Quantity, int Spent,
+    int Earned, Offer[]? Rows, int Total, bool Review, uint Item=0, uint Currency=0, bool TurnIn=false, uint Shop=0, bool Workshop=false);
+internal static class Reconcile
+{
+    public static bool Apply(Journal j, Reply r, Session? s)
+    {
+        if (j.Pending is not { } ticket || ticket.Id != r.Id || !r.Workshop || ticket.Item!=r.Item || ticket.Currency!=r.Currency || ticket.TurnIn!=r.TurnIn || ticket.Shop!=r.Shop || r.Review || r.Status != "Completed" || r.Quantity <= 0 || r.Quantity != ticket.Quantity) return false;
+        var order = j.Orders.Find(x => x.Id == ticket.Order);
+        if (ticket.TurnIn)
+        {
+            if (order == null || order.Done < 1 || order.Sent >= order.Cycles*(long)order.Quantity+order.Done || r.Quantity != 1 || r.Earned <= 0 || r.Spent != 0) return false;
+            order.Earned += r.Earned;
+            order.Sent++;
+            if (s != null) s.Earned += r.Earned;
+        }
+        else
+        {
+            var w = j.Lists.SelectMany(x=>x.Items).FirstOrDefault(x=>x.Id == ticket.Wish);
+            if (w == null || w.Currency != ticket.Currency || w.Item != ticket.Item || r.Spent != ticket.Limit ||
+                r.Earned != 0 || r.Spent <= 0 || r.Spent > w.Limit-w.Spent) return false;
+            w.Purchased = (int)Math.Min(int.MaxValue,(long)w.Purchased+r.Quantity);
+            w.Spent += r.Spent;
+            if (ticket.Currency == 1) j.GilSpent += r.Spent;
+            if (s != null)
+            {
+                s.Purchases += r.Quantity;
+                if (ticket.Currency == 1) s.Gil += r.Spent; else s.Spent += r.Spent;
+            }
+        }
+        j.Pending = null;
+        j.LastReceipt = ticket.TurnIn ? $"Verified turn-in · +{r.Earned} currency" : $"Bought {r.Quantity} · {r.Spent:N0} spent";
+        return true;
+    }
+}
+
+internal sealed partial class Feature
+{
+    private long marketAt;
+    private string marketMessage = "";
+    private bool capRisk;
+    private Reply? Exchange(object request)
+    {
+        try
+        {
+            var gate = pi?.GetIpcSubscriber<string,string>("Sentinel.SentinelExchange.Order.v1");
+            if (gate?.HasFunction != true) return null;
+            var response = gate.InvokeFunc(JsonConvert.SerializeObject(request));
+            return response.Length is > 1 and < 200000 ? JsonConvert.DeserializeObject<Reply>(response) : null;
+        }
+        catch { return null; }
+    }
+    private bool Persist()
+    {
+        SaveSoon(); Flush();
+        if (!saveFailed) return true;
+        Stop("Could not save. Verify the last action before restarting.");
+        return false;
+    }
+    private bool Buy(Journal j, Wish w, int missing = int.MaxValue, Order? order = null)
+    {
+        if (j.Pending != null || !Live || (running && order == null)) return false;
+        var info = Exchange(new { Op="balance", w.Currency });
+        if (info?.Balance is not int balance || info.Status != "Completed")
+        { marketMessage = "No verified balance. Open Exchange."; return false; }
+        var offers = Exchange(new { Op="search", w.Item, w.Currency, w.Shop, w.Territory });
+        if (offers?.Rows is not [var offer] || offer.Item!=w.Item || offer.Shop!=w.Shop || offer.Currency!=w.Currency ||
+            offer.Cost!=w.Cost || offer.Yield!=w.Yield || offer.Held<0 || offer.Territory!=w.Territory)
+        { marketMessage = "Offer changed or unavailable. Choose a verified vendor again."; return false; }
+        int qty = w.Next(offer.Held,balance,missing,offer.Owned);
+        if (qty <= 0) { marketMessage = "Check enable, quantity, limit, reserve and balance."; return false; }
+        long cost = (long)(qty / w.Yield) * w.Cost;
+        if (cost > int.MaxValue || (w.Currency == 1 && cost > j.GilLimit-j.GilSpent))
+        { marketMessage = "Increase the approved budget first."; return false; }
+        var stack = data?.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(w.Item)?.StackSize ?? 1u;
+        int room = (int)Math.Ceiling((double)qty / Math.Max(1,stack));
+        if (!stock.Space(Math.Max(j.Reserve,j.Farms.Find(x=>x.Id==order?.Farm)?.Free??0), room)) { marketMessage = "The purchase would use reserved inventory slots."; return false; }
+        var t = new Ticket(Guid.NewGuid(),w.Id,order?.Id ?? Guid.Empty,w.Item,w.Currency,qty,(int)cost,false,w.Shop);
+        Submit(j,t,new { Op="buy",t.Id,t.Item,t.Currency,t.Quantity,t.Limit,w.Reserve,w.Shop,w.Territory });
+        return true;
+    }
+    private void Submit(Journal j, Ticket t, object request)
+    {
+        if (j.Pending != null) return;
+        lease.Release();
+        j.Pending = t;
+        if (!Persist()) return;
+        Receive(j,Exchange(request));
+        marketAt = Environment.TickCount64+1200;
+    }
+    private void Receive(Journal j, Reply? result)
+    {
+        if (j.Pending is not {} ticket) return;
+        if (result == null || result.Id != ticket.Id)
+        {
+            marketMessage = "Awaiting matching Exchange receipt. Check the order in Exchange.";
+            if (running) Stop(marketMessage,false);
+            return;
+        }
+        marketMessage = result.Status+" · "+Clean(result.Message ?? "",144);
+        if (result.Status is "Accepted" or "Traveling" or "Interacting" or "Purchasing" or "TurningIn")
+        { Status("Review in Exchange · " + marketMessage); return; }
+        if (Reconcile.Apply(j,result,session))
+        {
+            marketMessage = j.LastReceipt;
+            dirty = true; progressAt = Environment.TickCount64;
+            capRisk = false;
+            Status(marketMessage); Persist(); return;
+        }
+        if (RequiresReview(result))
+        { if (running) Stop("Check the outstanding receipt in Shopping Lists.", false); return; }
+        if (result.Status is not ("Failed" or "Cancelled" or "CurrencyCapped" or "InsufficientCurrency" or "VendorUnavailable" or "InventoryFull")) return;
+        j.Pending = null;
+        if (result.Status == "CurrencyCapped" && ticket.TurnIn) capRisk = true;
+        else if (running) Stop(marketMessage,false);
+        Persist();
+    }
+    internal static bool RequiresReview(Reply r) => r.Status == "Completed" || r.Review || r.Quantity != 0 ||
+        r.Spent != 0 || r.Earned != 0 || r.Status == "Failed" && !r.Workshop;
+    private void ReconcileManual(Journal j)
+    {
+        acknowledge=false;
+        if (j.Pending is not {} t || running) return;
+        var result=Exchange(new {Op="status",t.Id});
+        if (result==null || result.Id!=t.Id || result.Status is not ("Cancelled" or "Failed"))
+        { Tell("Resolve the outstanding request in Exchange first."); return; }
+        if (j.Lists.SelectMany(x=>x.Items).FirstOrDefault(w=>w.Id==t.Wish) is {} line)
+            line.Enabled=false;
+        if (t.TurnIn && j.Orders.FirstOrDefault(x=>x.Id==t.Order) is {} order)
+            j.Orders.Remove(order);
+        j.Pending=null;
+        marketMessage=t.TurnIn?"Uncertain order removed. Recount collectables before requeuing.":"Entry disabled. Check inventory and adjust quantities before resuming.";
+        Changed(); Persist();
+    }
+    private void Poll(Journal j, long now, bool cancelOrder = false)
+    {
+        if (j.Pending is not { } pending || now < marketAt && !cancelOrder) return;
+        marketAt = now+1500;
+        Receive(j, Exchange(new { Op=cancelOrder ? "cancel":"status",pending.Id }));
+    }
+    private bool FarmStep(Journal j, Order o, FarmProfile farm, Formula r, DateTimeOffset now)
+    {
+        var list = j.Lists.Find(x=>x.Id == farm.List);
+        var purchased = list != null && list.Items.Any(w => w.Enabled) && list.Items.Where(w=>w.Enabled).All(w=>w.Remaining(stock.Count(w.Item))==0);
+        bool batch = o.Done >= o.Quantity;
+        bool turn = o.Sent < o.Cycles * (long)farm.Batch + o.Done && (batch || !stock.Space(Math.Max(j.Reserve,farm.Free)));
+        if (!turn && !batch && !farm.Done(o,now,false,purchased)) return false;
+        var bal = Exchange(new { Op = "balance",farm.Currency });
+        if (bal?.Balance is not int funds || bal.Cap is not >0 || bal.Status != "Completed")
+        { Stop("Scrip balance or cap unavailable. Check Exchange."); return true; }
+        bool atCap = funds >= bal.Cap;
+        bool done = farm.Done(o,now,atCap,purchased);
+        if (atCap && farm.StopAtCap) { FinishOrder(j,o,"Currency cap reached"); return true; }
+        if (list != null)
+            foreach (var w in list.Items.Where(w=>w.Currency==farm.Currency && w.Enabled))
+            {
+                bool triggered = w.When switch
+                {
+                    Trigger.AvoidCap => capRisk || atCap,
+                    Trigger.AfterBatch => batch && !turn,
+                    Trigger.Affordable => true,
+                    Trigger.AtThreshold => (long)funds*100 >= (long)bal.Cap * farm.Threshold,
+                    Trigger.End => done || batch && !turn && farm.Cycles>0 && (o.Cycles+1)>=farm.Cycles,
+                    _ => false
+                };
+                if (triggered && Buy(j,w,order:o)) return true;
+            }
+        if (done) { FinishOrder(j,o,"Scrip objective reached"); return true; }
+        if (turn)
+        {
+            if (capRisk || atCap) { Stop("Scrip cap risk. Spend currency or authorize an eligible shopping entry."); return true; }
+            if (!stock.Ratings.ContainsKey(r.Item)) { Stop("No matching collectable. Check your inventory and Exchange history."); return true; }
+            var t = new Ticket(Guid.NewGuid(),Guid.Empty,o.Id,r.Item,farm.Currency,1,0,true,farm.Shop);
+            Submit(j,t,new { Op="turnin", t.Id, t.Item, t.Currency, t.Quantity, farm.Shop, MinRating=farm.Tier });
+            return true;
+        }
+        if (batch)
+        {
+            o.Cycles++; o.Done=0;
+            if (farm.Done(o,now,false,purchased)) FinishOrder(j,o,"Production cycles complete");
+            else { Status("Batch submitted. Reviewing materials."); Changed(); Persist(); }
+            return true;
+        }
+        return false;
+    }
+}
