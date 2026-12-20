@@ -18,6 +18,12 @@ internal static class SynthesisTests
             ++count;
         }
         const uint item=19947;
+        Check(CraftEngine.MatchesCompleted(3626,item,0,3626,item) &&
+            CraftEngine.MatchesCompleted(3626,item,3626,3626,item),"returned log with cleared or retained agent");
+        Check(!CraftEngine.MatchesCompleted(3626,item,3623,3626,item) &&
+            !CraftEngine.MatchesCompleted(3626,item,0,3623,item) &&
+            !CraftEngine.MatchesCompleted(3626,item,0,3626,19945) &&
+            !CraftEngine.MatchesCompleted(0,item,0,0,item),"never reuse or dismiss an unrelated log");
         var input=Ingot;
         var result=SolverWorker.Run(AppContext.BaseDirectory,input,15,default);
         var steps=result.Steps;

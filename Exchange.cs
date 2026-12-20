@@ -203,7 +203,7 @@ internal sealed partial class Feature
     private bool FarmStep(Journal j, Order o, FarmProfile farm, Formula r, DateTimeOffset now)
     {
         var list = j.Lists.Find(x=>x.Id == farm.List);
-        var purchased = list != null && list.Items.Any(w => w.Enabled) && list.Items.Where(w=>w.Enabled).All(w=>w.Remaining(stock.Count(w.Item))==0);
+        var purchased = ProductionRoute.RewardsPurchased(list,stock,null);
         bool batch = o.Done >= o.Quantity;
         bool turn = o.Sent < o.Cycles * (long)farm.Batch + o.Done && (batch || !stock.Space(Math.Max(j.Reserve,farm.Free)));
         if (!turn && !batch && !farm.Done(o,now,false,purchased)) return false;

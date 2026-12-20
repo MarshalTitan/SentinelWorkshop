@@ -16,6 +16,8 @@ Use **Maximum quality** for ordinary final items and **Maximum collectability** 
 
 ## Continuing a subcraft order
 
+For consecutive copies of the same recipe, Workshop uses the Crafting Log that the game returns after synthesis. Each output must appear in your bags before the next craft starts. Workshop then rebuilds the plan, checks bag space and repairs, and verifies the selected recipe, materials, starting quality and gear again. The game still switches between the individual synthesis screen and the log.
+
 Trained Eye spends 250 CP and preserves durability. For example, a 40-durability Molybdenum Ingot starting at 550 CP should show 40 durability, 300 CP, full quality and zero progress at step 2. Workshop checks these values before sending the next action.
 
 Full quality still requires full progress. When Raphael predicts full quality after Trained Eye or another action, Workshop checks whether Basic Synthesis, Careful Synthesis or Groundwork can finish in one step. It uses the first verified option. If more work is needed, it keeps the remaining steps and checks again after each simulated action. Custom rotations keep their exact sequence.
@@ -24,7 +26,7 @@ During synthesis, an action request is sent once. If the game delays confirmatio
 
 If you paused during synthesis, finish the open craft by hand and close the Crafting Log. Resume the existing order. Workshop counts the new item in your bags when it recalculates the remaining work. **Intermediate items** increases for verified subcrafts during the session. The main order counter increases only when the final item is produced.
 
-Workshop checks the live crafting event and recipe data even when the Crafting Log clears its active ID. If all recipe IDs are absent, the localized item name must match exactly. Each action also requires the expected synthesis limits, step, progress, durability and CP. Workshop waits for the animation to finish and the step to advance. After confirming the output in your bags it can close the matching log once. If the log stays busy, close it manually and resume.
+Workshop checks the live crafting event and recipe data even when the Crafting Log clears its active ID. If all recipe IDs are absent, the localized item name must match exactly. Each action also requires the expected synthesis limits, step, progress, durability and CP. Workshop waits for the animation to finish and the step to advance. At a recipe change, repair, delivery, inventory limit or end of the order, Workshop can close the matching log once before leaving crafting mode. If the log stays busy, close it manually and resume.
 
 Workshop checks both the territory identifier and the game's inn-room classification before starting synthesis and before each action. The supported territory IDs are 177, 178, 179, 429, 629, 843, 990 and 1205. Disable Artisan and other automatic crafting tools before starting an order. Workshop blocks a loaded Artisan to avoid competing inputs.
 

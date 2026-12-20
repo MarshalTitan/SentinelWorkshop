@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.6</Version>
+    <Version>0.1.0.7</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
-    <Description>Fixes the step 2 stall after Trained Eye. Workshop preserves durability in the simulation, finishes progress, and verifies each subcraft before moving to the next recipe. Existing HQ ingredient preferences are preserved.</Description>
+    <Description>Keep the Crafting Log open between consecutive copies of the same recipe. Workshop verifies each result and rechecks HQ materials, gear, quality and bag space before starting the next craft.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelWorkshop</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;workshop</Tags>

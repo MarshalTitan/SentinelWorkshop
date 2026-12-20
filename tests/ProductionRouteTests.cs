@@ -55,17 +55,56 @@ internal static class ProductionRouteTests
         Check(automatic.Next(Missing(),true,true,false)==NextStage.Gather,"recheck inventory on arrival");
         stock.Bags[5116]++;
 
+        var final=recipes.All[34072];
+        Step? Repeat(uint id, bool deliver=false, uint job=9, FarmProfile? farm=null) =>
+            ProductionRoute.Repeat(id,job,j,o,final,Refresh(),stock,j.Repair,farm,deliver,DateTimeOffset.UnixEpoch);
+        Check(Repeat(3626)?.Recipe.Id==3626 && Repeat(3626,true)?.Recipe.Id==3626,
+            "same recipe repeats with or without automatic turn-ins");
+        Check(Repeat(0)==null && Repeat(3620)==null && Repeat(3626,job:10)==null,
+            "fresh start, other recipe and other job cannot reuse the log");
+        stock.Condition=j.Repair;
+        Check(Repeat(3626)==null,"leave crafting mode for repairs");
+        stock.Condition=100;
+        stock.Bags[5116]--;
+        Check(Repeat(3626)==null,"recheck ingredient shortages");
+        stock.Bags[5116]++;
+        var farm=new FarmProfile{Recipe=34072,Minutes=1};
+        o.Farm=farm.Id;
+        o.Began=DateTimeOffset.UnixEpoch.AddMinutes(-1);
+        Check(Repeat(3626,true,farm:farm)==null && Repeat(3626,farm:farm)==null,
+            "farm time limit stops a batch before the next synthesis");
+        o.Began=null;
+        farm.StopWhenPurchased=true;
+        var list=j.Lists.First();
+        farm.List=list.Id;
+        farm.AutoSpend=true;
+        list.Items.Add(new(){Enabled=true,AutoBuy=true,Quantity=1,Purchased=1});
+        Check(Repeat(3626,true,farm:farm)==null && Repeat(3626,farm:farm)==null,"stop on reward completion");
+        list.Items.Clear();
+        Check(Repeat(3626,true,farm:farm)!=null,"empty shopping list is not a completed goal");
+        o.Farm=null;
+
         var input=SynthesisTests.Ingot;
         var rotation=SolverWorker.Run(AppContext.BaseDirectory,input,15,default).Steps;
         var afterEye=new SynthesisFrame(new(0,3626,19947,0,0),false,false,true,2,0,40,2736,300,490,40,2736);
         int actions=0, pauses=0, usedHq=0, nestedHq=0, firstPliersHq=0;
         var made=new Dictionary<uint,int>();
+        int reused=0, boundaries=0;
+        uint previous=0;
         while (o.Done<o.Quantity && actions<455)
         {
             var current=Refresh();
             if (current.Error!="" || automatic.Next(Missing(),true,false,false)!=NextStage.PrepareCraft)
                 throw new InvalidDataException("Unexpected production interruption");
             var step=current.Steps.First();
+            var repeat=Repeat(previous);
+            if (repeat!=null)
+            {
+                if (repeat.Recipe.Id!=previous || repeat.Recipe.Id!=step.Recipe.Id)
+                    throw new InvalidDataException("Reused another recipe");
+                ++reused;
+            }
+            else ++boundaries;
             if (actions==2)
                 Check(current.Crafts==452 && o.Done==0 && step.Recipe.Id==3626 && step.Crafts==148,
                     "452 crafts remaining with no premature final credit");
@@ -77,6 +116,7 @@ internal static class ProductionRouteTests
                     "all required intermediates in bags before the first pliers");
             if (step.Final && !stock.Space(j.Reserve))
             {
+                Check(repeat==null && Repeat(previous,true)==null,"free-slot reserve exits crafting before delivery");
                 ++pauses;
                 Check(o.Done==110 && stock.Slots==4,"stop at reserve without discarding");
                 stock.Slots=114; // simulate the user freeing space before resuming
@@ -101,15 +141,18 @@ internal static class ProductionRouteTests
             if (!step.Final)
                 stock.Hq[step.Recipe.Item]=stock.Hq.GetValueOrDefault(step.Recipe.Item)+step.Recipe.Yield;
             if (step.Final) { ++o.Done; --stock.Slots; }
+            previous=step.Recipe.Id;
             ++actions;
         }
         Check(actions==454 && o.Done==200 && pauses==1 && Refresh().Steps.Count==0 && stock.Bags.Values.All(x=>x>=0),"simulated full order, one space break");
+        Check(reused==449 && boundaries==5 && Repeat(previous)==null,
+            "reuse 449 times, opening only for four recipes and one bag-space break");
         Check(made[3626]==150 && made[3620]==52 && made[3623]==52 && made[34072]==200,"all four recipes");
         Check(usedHq==254 && stock.Hq.Values.Sum()==0,"all HQ intermediate outputs used with permission");
         Check(nestedHq==52 && firstPliersHq==4,"HQ Oroshigane into Tama-hagane, then all four HQ ingots before existing normal stock");
         Check(ProductionRoute.For(j,false)==saved,"no authority carried into the next order");
         j.AutoInn=j.AutoGather=true;
         Check(ProductionRoute.For(j,false)==automatic,"saved automatic routes still honored");
-        Console.WriteLine($"PASS {checks} gathering, inn and crafting handoff checks with {actions} simulated syntheses");
+        Console.WriteLine($"PASS {checks} gathering, inn and crafting handoff checks with {actions} simulated syntheses and {reused} same-recipe repeats");
     }
 }

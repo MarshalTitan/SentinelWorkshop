@@ -204,10 +204,21 @@ internal sealed partial class Feature
     internal static bool NeedsRepair(int condition,int threshold) => condition < 0 || condition<100 && condition<=threshold;
     internal static bool EnoughMatter(int held,int reserve,int damaged) =>
         reserve>=0 && held>=reserve && held-reserve>=Math.Max(1,damaged);
+    private bool RefreshReadiness(long now)
+    {
+        if (now<blockedAt) return true;
+        blockedAt=now+1000;
+        readiness = Loaded("SentinelHub")?JsonConvert.DeserializeObject<SentinelCore.Ipc.Production.Readiness>(Gate<string>(SentinelCore.Ipc.Production.HubState)):null;
+        if (!Loaded("SentinelHub") || readiness!=null) return true;
+        Stop("Waiting for a compatible Hub Readiness provider.");
+        return false;
+    }
+    private int RepairThreshold(Journal j) =>
+        readiness?.RepairEnabled == true ? Math.Clamp(readiness.RepairThreshold,1,100) : j.Repair;
+
     private bool CheckRepair(Journal j,long now)
     {
-        int threshold = readiness?.RepairEnabled == true ? Math.Clamp(readiness.RepairThreshold,1,100) : j.Repair;
-        if (!NeedsRepair(stock.Condition,threshold))
+        if (!NeedsRepair(stock.Condition,RepairThreshold(j)))
         {
             if (repairHold)
             {
@@ -312,13 +323,35 @@ internal sealed partial class Feature
             Craft(j,order,craft,now); return;
         }
         if (moving is {} transfer) { VerifyMove(transfer,now); return; }
-        if (completedRecipe!=0 && (condition[Crafting] || condition[PreparingToCraft] || condition[ExecutingCraftingAction]))
+        if (completedRecipe!=0)
         {
-            if (now>=settleUntil)
+            // Allow the native log to return. A close request is final for
+            // this output, even while PreparingToCraft is still clearing.
+            bool crafting = condition[Crafting] || condition[PreparingToCraft] || condition[ExecutingCraftingAction];
+            if (crafting && now>=settleUntil)
             { Stop("Craft confirmed. Close the Crafting Log and resume.");return; }
-            if (lease.IsHeld && now>=closeLogAt && engine?.CloseCompletedLog(completedRecipe)==true)
-                closeLogAt=long.MaxValue;
-            return;
+            if (closeLogAt!=long.MaxValue && now<closeLogAt) return;
+            if (lease.IsHeld && now>=closeLogAt && engine?.CompletedLogReady(completedRecipe)==true)
+            {
+                if (!RefreshReadiness(now)) return;
+                var repeatFarm=j.Farms.Find(x=>x.Id==order.Farm);
+                if (readiness?.Busy!=true && !repairHold && !Loaded("Artisan") &&
+                    !condition[InCombat] && !condition[Performing] && !condition[OccupiedInQuestEvent] &&
+                    !condition[OccupiedSummoningBell] && !condition[OccupiedInEvent] && !condition[Occupied] && !condition[Casting] &&
+                    !Window("InventoryBuddy") && equipJob==0 && !waitingForScrips &&
+                    (order.Farm==null && !deliveryEnabled || Loaded("SentinelExchange")) &&
+                    (!deliveryEnabled || appraisal!=null && now>=deliveryNext) &&
+                    ProductionRoute.Repeat(completedRecipe,player!.ClassJob.RowId,j,order,formula,
+                        plan,stock,RepairThreshold(j),repeatFarm,deliveryEnabled,Clock()) is {} repeat)
+                {
+                    completedRecipe=0;
+                    settleUntil=0;
+                    StartCraft(j,order,repeat,repeatFarm,now,true);
+                    return;
+                }
+                if (crafting && engine.CloseCompletedLog(completedRecipe)) closeLogAt=long.MaxValue;
+            }
+            if (crafting) return;
         }
         if (now<settleUntil && (condition[Crafting] || condition[PreparingToCraft] || condition[Occupied] || condition[OccupiedInQuestEvent]))
         {
@@ -327,12 +360,7 @@ internal sealed partial class Feature
         completedRecipe=0;
         if (condition[Crafting] || condition[PreparingToCraft] || condition[Performing] || condition[OccupiedInQuestEvent] && runId==null && !deliveryEnabled || condition[InCombat] && huntId==0)
         { Stop("A different activity requires control. Resolve it and restart."); return; }
-        if (now>=blockedAt)
-        {
-            blockedAt=now+1000;
-            readiness = Loaded("SentinelHub")?JsonConvert.DeserializeObject<SentinelCore.Ipc.Production.Readiness>(Gate<string>(SentinelCore.Ipc.Production.HubState)):null;
-            if (Loaded("SentinelHub") && readiness==null) { Stop("Waiting for a compatible Hub Readiness provider."); return; }
-        }
+        if (!RefreshReadiness(now)) return;
         if (CheckRepair(j,now)) return;
         if (readiness?.Busy==true) { Status("Waiting for Hub · "+readiness.Status); return; }
         if (!lease.TryAcquire()) { Status("Waiting for "+SentinelActivityLease.CurrentOwner); return; }
@@ -400,13 +428,17 @@ internal sealed partial class Feature
         }
         if (plan.Steps.FirstOrDefault() is not {} step) { Stop("No craftable step."); return; }
         if (!Gear(j,step.Recipe.Job,now)) return;
+        StartCraft(j,order,step,farm,now,false);
+    }
+    private void StartCraft(Journal j, Order order, Step step, FarmProfile? farm, long now, bool repeat)
+    {
         if (step.Final && order.RequireHq && !step.Recipe.Hq) { Stop("Recipe cannot be HQ."); return; }
         var yield = step.Recipe.Collectable?step.Recipe.Yield:1;
         if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0),yield)) {Stop("Insufficient room for this synthesis.");return;}
         craftGoal=CraftGoal.For(order,step,j.Craft,farm?.Tier??0,deliveryEnabled?deliveryTier:0);
         craft = step; before=stock.Count(step.Recipe.Item); beforeHq=stock.Hq.GetValueOrDefault(step.Recipe.Item);
-        territory=client.TerritoryType; completedAt=0;
-        Craft(j,order,step,now);
+        territory=client!.TerritoryType; completedAt=0;
+        Craft(j,order,step,now,repeat);
     }
     private void Travel(int inn,long now)
     {
@@ -432,12 +464,12 @@ internal sealed partial class Feature
         { alternate=true; Travel(j.AltInn,now); return; }
         Stop("Inn arrival unconfirmed. Enter an inn room manually.");
     }
-    private void Craft(Journal j,Order order,Step step,long now)
+    private void Craft(Journal j,Order order,Step step,long now,bool repeat=false)
     {
         if (completedAt==0)
         {
             var outcome = engine!.Tick(step.Recipe.Id,!step.Final,step.Final?order.Rotation:"",
-                craftGoal.RequireHq,craftGoal.Profile,craftGoal.Target,craftGoal.MinRating);
+                craftGoal.RequireHq,craftGoal.Profile,craftGoal.Target,craftGoal.MinRating,repeat);
             Status(step.Recipe.Name+" · "+engine.Status);
             if (outcome==CraftResult.Running) return;
             if (outcome!=CraftResult.Completed)

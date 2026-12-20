@@ -34,7 +34,7 @@ internal sealed partial class CraftEngine : IDisposable
     private string stats = "", preferred = "", rotationName = "";
     private int before, attempted, profile, target, preference;
     private bool hq, active, sent, disposed, allowAutoFallback, triedFallback;
-    private ushort? synthesisWindow;
+    private ushort? synthesisWindow, reusedLog;
     private string expectedName = "";
     private uint rowId, item, zone;
     private long until;
@@ -80,7 +80,7 @@ internal sealed partial class CraftEngine : IDisposable
         pending = null;
         if (active) Status = sent ? "Stopped. Finish the active craft manually." : "Stopped.";
         active = sent = false;
-        synthesisWindow = null;
+        synthesisWindow = reusedLog = null;
         attempted = 0;
         SelectedHq = null;
         expectedName = "";
@@ -175,12 +175,15 @@ internal sealed partial class CraftEngine : IDisposable
         return true;
     }
 
-    private unsafe CraftResult Begin(Recipe row, bool intermediate, string custom, bool requireHq, int mode, int requested, long now)
+    private unsafe CraftResult Begin(Recipe row, bool intermediate, string custom, bool requireHq, int mode, int requested, long now, bool repeat)
     {
         if (gui == null || gui.GetAddonByName("Synthesis").IsVisible || gui.GetAddonByName("SynthesisSimple").IsVisible)
             return Pause("Finish the existing synthesis first.");
         var agent = AgentRecipeNote.Instance();
-        if (agent == null || agent->ActiveCraftRecipeId != 0) return Pause("The Crafting Log is busy.");
+        var returned = repeat ? CompletedLog(row.RowId) : null;
+        if (repeat && (returned == null || item != row.ItemResult.RowId))
+            return Pause("The completed recipe changed. Review the Crafting Log.");
+        if (agent == null || !repeat && agent->ActiveCraftRecipeId != 0) return Pause("The Crafting Log is busy.");
         var index = row.RecipeLevelTable.Value;
         var rotation = Choose(config,row.RowId,8+(int)row.CraftType.RowId,index.ClassJobLevel,
             index.Durability*row.DurabilityFactor/100,index.Difficulty*row.DifficultyFactor/100,intermediate,custom);
@@ -210,11 +213,18 @@ internal sealed partial class CraftEngine : IDisposable
         hq = requireHq;
         active = true;
         until = now+20000;
+        // Only the window is reused. All ingredient choices, solver inputs,
+        // inventory baselines and step counters belong to this synthesis.
+        if (returned != null)
+        {
+            reusedLog = returned->Id;
+            return Wait("Preparing the next craft in the open Crafting Log.");
+        }
         agent->OpenRecipeByRecipeId(rowId);
         return Wait("Opening Crafting Log.");
     }
 
-    internal unsafe CraftResult Tick(uint recipeId, bool intermediate, string rotationName, bool requireHq, int profile = 0, int target = 0, int minRating=0)
+    internal unsafe CraftResult Tick(uint recipeId, bool intermediate, string rotationName, bool requireHq, int profile = 0, int target = 0, int minRating=0, bool repeat=false)
     {
         try
         {
@@ -228,7 +238,7 @@ internal sealed partial class CraftEngine : IDisposable
                 return Pause("A confirmation requires your attention.");
             var inv = InventoryManager.Instance();
             if (inv == null) return Pause("Inventory is unavailable.");
-            if (!active) return Begin(recipe,intermediate,rotationName,requireHq,profile,target,now);
+            if (!active) return Begin(recipe,intermediate,rotationName,requireHq,profile,target,now,repeat);
             if (recipeId != rowId || recipe.ItemResult.RowId != item || player.ClassJob.RowId != recipe.CraftType.RowId+8)
                 return Pause("The active order or crafting job changed.");
             if (sent) return Advance(recipe,inv,now);
@@ -254,6 +264,16 @@ internal sealed partial class CraftEngine : IDisposable
             var row = book->RecipeList->SelectedRecipe;
             if (row == null || row->RecipeId != rowId || row->ItemId != item)
                 return Wait("Waiting for the exact recipe.");
+            if (reusedLog is {} expected)
+            {
+                var agent = AgentRecipeNote.Instance();
+                if (expected != window->Id || agent == null ||
+                    agent->ActiveCraftRecipeId != 0 && agent->ActiveCraftRecipeId != rowId)
+                    return Pause("The Crafting Log changed between crafts.");
+                if (conditions[ConditionFlag.ExecutingCraftingAction] ||
+                    conditions[ConditionFlag.Crafting] && !conditions[ConditionFlag.PreparingToCraft])
+                    return Wait("Waiting for the previous synthesis to settle.");
+            }
             if (!PrepareMaterials(window,row,inv,preference,out var amounts,out int selectedHq))
             {
                 SelectedHq=null;

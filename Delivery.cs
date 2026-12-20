@@ -200,8 +200,7 @@ internal sealed partial class Feature
         Guid id=DeliveryPlan.List(o,farm);
         var list=id==Guid.Empty?null:j.Lists.Find(x=>x.Id==id);
         if(id!=Guid.Empty && list==null){ Stop("Selected scrip shopping list missing.");return true; }
-        bool purchased=list!=null && list.Items.Any(w=>w.AutoBuy&&w.Enabled&&w.Currency==row.Currency) &&
-            list.Items.Where(w=>w.AutoBuy&&w.Enabled&&w.Currency==row.Currency).All(w=>w.Remaining(stock.Count(w.Item))==0);
+        bool purchased=ProductionRoute.RewardsPurchased(list,stock,row.Currency);
         bool ended=farm?.Done(o,Clock(),false,purchased)==true;
         bool batch=o.Done>=o.Quantity;
         int reserve=DeliveryPlan.Reserve(j,o,farm);

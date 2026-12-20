@@ -118,22 +118,36 @@ internal sealed partial class CraftEngine
             StepValue(addon,17,addon->MaxQuality));
     }
 
-    // RecipeNote may return several frames after the result arrives. Leave crafting
-    // mode once, only from the matching completed recipe, with no active synthesis.
-    internal unsafe bool CloseCompletedLog(uint completedRecipe)
+    internal static bool MatchesCompleted(uint recipe, uint item, uint activeRecipe, uint selectedRecipe, uint selectedItem) =>
+        recipe != 0 && item != 0 && (activeRecipe == 0 || activeRecipe == recipe) &&
+        selectedRecipe == recipe && selectedItem == item;
+
+    // The game restores RecipeNote between crafts. Inspect it without changing
+    // selection. Never keep a native pointer across framework updates.
+    private unsafe AddonRecipeNote* CompletedLog(uint completedRecipe)
     {
         if (active || gui == null || !Inn() || client.TerritoryType != zone || owner != player.ContentId ||
-            !conditions[ConditionFlag.PreparingToCraft] || conditions[ConditionFlag.ExecutingCraftingAction] ||
+            completedRecipe == 0 || conditions[ConditionFlag.ExecutingCraftingAction] ||
+            conditions[ConditionFlag.Crafting] && !conditions[ConditionFlag.PreparingToCraft] ||
             gui.GetAddonByName("Synthesis").IsVisible || gui.GetAddonByName("SynthesisSimple").IsVisible ||
-            gui.GetAddonByName("SelectYesno").IsVisible || gui.GetAddonByName("ContentsFinderConfirm").IsVisible) return false;
+            gui.GetAddonByName("SelectYesno").IsVisible || gui.GetAddonByName("ContentsFinderConfirm").IsVisible) return null;
         var agent = AgentRecipeNote.Instance();
         var book = RecipeNote.Instance();
-        if (agent == null || agent->ActiveCraftRecipeId != 0 && agent->ActiveCraftRecipeId != completedRecipe ||
-            book == null || book->RecipeList == null || !book->IsRecipeListReady ||
-            book->RecipeList->SelectedRecipe == null || book->RecipeList->SelectedRecipe->RecipeId != completedRecipe ||
-            book->RecipeList->SelectedRecipe->ItemId != item) return false;
+        if (agent == null || book == null || book->RecipeList == null || !book->IsRecipeListReady) return null;
+        var selected = book->RecipeList->SelectedRecipe;
+        if (selected == null || !MatchesCompleted(completedRecipe,item,agent->ActiveCraftRecipeId,
+            selected->RecipeId,selected->ItemId)) return null;
         var log = gui.GetAddonByName<AddonRecipeNote>("RecipeNote");
-        if (log == null || !log->IsReady || !log->IsVisible) return false;
+        return log != null && log->IsReady && log->IsVisible ? log : null;
+    }
+
+    internal unsafe bool CompletedLogReady(uint completedRecipe) => CompletedLog(completedRecipe) != null;
+
+    internal unsafe bool CloseCompletedLog(uint completedRecipe)
+    {
+        if (!conditions[ConditionFlag.PreparingToCraft]) return false;
+        var log = CompletedLog(completedRecipe);
+        if (log == null) return false;
         AtkValue close = default;
         close.SetInt(-1);
         log->FireCallback(1,&close,true);

@@ -1,6 +1,6 @@
 # Sentinel Workshop
 
-**Version 0.1.0.6** fixes a stall at step 2 after Trained Eye. Workshop now expects full durability and full quality after the opener. It finishes progress and checks each output in your bags before advancing. Choose **HQ first, then normal** to use HQ intermediates as they become available.
+**Version 0.1.0.7** keeps the Crafting Log open for consecutive copies of the same recipe. This works for subcrafts and final items without a new setting. Each synthesis still gets fresh ingredient, gear, solver and inventory checks. Choose **HQ first, then normal** to use HQ intermediates as they become available.
 
 Use `/sworkshop` to open the production dashboard. Orders, templates, material rules, rotations, shopping lists, scrip profiles and session history are saved per character. The window uses SentinelCore's Obsidian and Modern 2 themes. The installer includes the shared assemblies, solver and license notices.
 
