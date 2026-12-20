@@ -182,8 +182,10 @@ internal sealed partial class Feature
         bool artisan=!r.Gathered && (Loaded("Artisan") || requestedArtisan!=null);
         bool delivery=r.Collectable && !o.Maintain;
         bool full=r.Collectable && o.Farm==null && (!delivery || o.KeepCollectables || running && !deliveryEnabled) && stock.Condition>=0 && Plan.Left(o,stock,r)>stock.Slots-j.Reserve;
-        bool ingredients=editable && !r.Gathered && plan.Steps.Any(x=>!x.Final);
-        float extra=(offer || automaticOrder && !r.Gathered?58:0)+(artisan?58:0)+(full?39:0)+(ingredients?53:0)+(delivery?106:0);
+        bool ingredients=editable && !r.Gathered && (plan.Steps.Any(x=>!x.Final) ||
+            plan.Needs.Keys.Any(id=>stock.Hq.GetValueOrDefault(id)>0));
+        bool explainHq=ingredients && j.Craft.Ingredients==0;
+        float extra=(offer || automaticOrder && !r.Gathered?58:0)+(artisan?58:0)+(full?39:0)+(ingredients?53:0)+(delivery?106:0)+(explainHq?37:0);
         var active=Card(c,230,268+extra,r.Name,ObsidianIcon.Gear);
         int done=o.Maintain?o.Quantity-Plan.Left(o,stock,r):o.Done;
         Line(active,96,$"{Job(r.Job)}  ·  Lv. {r.Level}",$"{done:N0} / {o.Quantity:N0}");
@@ -195,6 +197,11 @@ internal sealed partial class Feature
             Choice(active,buttons,"Ingredients",ref j.Craft.Ingredients,CraftEngine.Materials);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Normal first, then HQ allows HQ intermediates when normal stock runs out. Custom rotation overrides still apply.");
             buttons+=53;
+            if (explainHq)
+            {
+                Hint(active,buttons+12,"To use HQ ingredients, choose Normal first, then HQ.",Gold);
+                buttons+=37;
+            }
         }
         if (delivery) { DeliveryControls(active,j,o,buttons); buttons+=106; }
         if (offer || automaticOrder && !r.Gathered)

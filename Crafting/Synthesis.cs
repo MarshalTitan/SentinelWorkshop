@@ -1,0 +1,176 @@
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.Text.SeStringHandling;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel.Sheets;
+using RecipeNote = FFXIVClientStructs.FFXIV.Client.Game.UI.RecipeNote;
+
+namespace SentinelWorkshop;
+
+// The Crafting Log can clear its agent's ID when normal synthesis takes over.
+// Never use the log's selected row as evidence of a currently running synthesis.
+internal readonly record struct SynthesisIdentity(uint Agent, uint Event, int Result, uint Crafting, uint Active)
+{
+    internal bool Conflicts(uint recipe, uint item) =>
+        Agent != 0 && Agent != recipe || Event != 0 && Event != recipe ||
+        Crafting != 0 && Crafting != recipe || Active != 0 && Active != recipe ||
+        Result != 0 && Result != item;
+
+    internal bool Missing => Agent == 0 && Event == 0 && Crafting == 0 && Active == 0;
+}
+
+internal enum StepCheck { Ready, WrongCraft, UnknownCraft, WrongLimits, Unconfirmed, Unexpected, Changed, Animation, Trial }
+
+internal readonly record struct SynthesisFrame(
+    SynthesisIdentity Identity, bool NameMatches, bool Trial, bool Idle,
+    int Step, int Progress, int Durability, int Quality, int Cp,
+    int MaxProgress, int MaxDurability, int MaxQuality)
+{
+    // Only called for the normal window opened after our own validated Synthesize request.
+    internal StepCheck Check(CraftInput input, uint item, CraftStep[] steps, int attempted)
+    {
+        if (Trial) return StepCheck.Trial;
+        if (Step > attempted + 1) return StepCheck.Unexpected;
+        if (Step <= attempted || attempted >= steps.Length) return StepCheck.Unconfirmed;
+        if (!Idle) return StepCheck.Animation;
+        if (Identity.Conflicts(input.Recipe,item)) return StepCheck.WrongCraft;
+        if (Identity.Missing && !NameMatches) return StepCheck.UnknownCraft;
+        if (MaxProgress != input.Progress || MaxDurability != input.Durability || MaxQuality != input.Quality)
+            return StepCheck.WrongLimits;
+        var prior = attempted == 0 ? new CraftStep(0,0,input.Durability,input.Cp) : steps[attempted-1];
+        return Progress == prior.Progress && Durability == prior.Durability && Cp == prior.Cp &&
+            (attempted != 0 || Quality == input.Initial) ? StepCheck.Ready : StepCheck.Changed;
+    }
+
+    internal static bool Output(bool bound, int attempted, int steps, int before, int held, int yield) =>
+        bound && steps > 0 && attempted == steps && yield > 0 && held - before == yield;
+}
+
+internal sealed partial class CraftEngine
+{
+    internal static unsafe int StepValue(AddonSynthesis* addon, int index, AtkTextNode* text)
+    {
+        if (addon->AtkValues != null && (uint)index < addon->AtkValuesCount)
+        {
+            var field = addon->AtkValues[index];
+            if (field.Type is AtkValueType.Int or AtkValueType.UInt && field.Int is >=0 and <=65535)
+            {
+                if (field.Int == 0 && index is 6 or 8 or 15 or 17 && text != null)
+                    return Math.Max(0,Number(text));
+                return field.Int;
+            }
+        }
+        return Number(text);
+    }
+
+    internal static bool SameItemName(string expected, string? visible) =>
+        !string.IsNullOrWhiteSpace(expected) && string.Equals(expected,visible?.Trim(),StringComparison.Ordinal);
+
+    private unsafe SynthesisFrame ReadSynthesis(AddonSynthesis* addon, uint agentId)
+    {
+        var events = EventFramework.Instance();
+        var craft = events == null ? null : events->GetCraftEventHandler();
+        var book = RecipeNote.Instance();
+        var ids = new SynthesisIdentity(agentId, craft == null ? 0u : craft->RecipeId,
+            craft == null ? 0 : craft->ItemResult, book == null ? 0u : book->CraftingRecipeId,
+            book == null ? 0u : book->ActiveCraftRecipeId);
+        bool exact = ids.Missing && addon->ItemName != null &&
+            SameItemName(expectedName, SeString.Parse(addon->ItemName->NodeText.AsSpan()).TextValue);
+        bool idle = conditions[ConditionFlag.Crafting] && !conditions[ConditionFlag.PreparingToCraft] &&
+            !conditions[ConditionFlag.ExecutingCraftingAction];
+        return FromAddon(addon,ids,exact,idle,(int)(objects.LocalPlayer?.CurrentCp ?? 0));
+    }
+
+    internal static unsafe SynthesisFrame FromAddon(AddonSynthesis* addon, SynthesisIdentity ids, bool exact, bool idle, int cp)
+    {
+        bool trial = addon->AtkValues != null && addon->AtkValuesCount > 1 &&
+            addon->AtkValues[1].Type == AtkValueType.Bool && addon->AtkValues[1].Bool;
+        return new(ids,exact,trial,idle,
+            StepValue(addon,15,addon->StepNumber), StepValue(addon,5,addon->CurrentProgress),
+            StepValue(addon,7,addon->CurrentDurability), StepValue(addon,9,addon->CurrentQuality),
+            cp,
+            StepValue(addon,6,addon->MaxProgress), StepValue(addon,8,addon->StartingDurability),
+            StepValue(addon,17,addon->MaxQuality));
+    }
+
+    // RecipeNote may return several frames after the result arrives. Leave crafting
+    // mode once, only from the matching completed recipe, with no active synthesis.
+    internal unsafe bool CloseCompletedLog(uint completedRecipe)
+    {
+        if (active || gui == null || !Inn() || client.TerritoryType != zone || owner != player.ContentId ||
+            !conditions[ConditionFlag.PreparingToCraft] || conditions[ConditionFlag.ExecutingCraftingAction] ||
+            gui.GetAddonByName("Synthesis").IsVisible || gui.GetAddonByName("SynthesisSimple").IsVisible ||
+            gui.GetAddonByName("SelectYesno").IsVisible || gui.GetAddonByName("ContentsFinderConfirm").IsVisible) return false;
+        var agent = AgentRecipeNote.Instance();
+        var book = RecipeNote.Instance();
+        if (agent == null || agent->ActiveCraftRecipeId != 0 && agent->ActiveCraftRecipeId != completedRecipe ||
+            book == null || book->RecipeList == null || !book->IsRecipeListReady ||
+            book->RecipeList->SelectedRecipe == null || book->RecipeList->SelectedRecipe->RecipeId != completedRecipe ||
+            book->RecipeList->SelectedRecipe->ItemId != item) return false;
+        var log = gui.GetAddonByName<AddonRecipeNote>("RecipeNote");
+        if (log == null || !log->IsReady || !log->IsVisible) return false;
+        AtkValue close = default;
+        close.SetInt(-1);
+        log->FireCallback(1,&close,true);
+        return true;
+    }
+
+    private unsafe CraftResult Advance(Recipe recipe, InventoryManager* inv, long now)
+    {
+        if (key == null || forecast == null || key.Recipe != rowId) return Pause("Lost the validated rotation.");
+        if (gui!.GetAddonByName("SynthesisSimple").IsVisible) return Pause("Quick Synthesis took control.");
+        var addon = gui.GetAddonByName<AddonSynthesis>("Synthesis");
+        var agent = AgentRecipeNote.Instance();
+        uint agentId = agent == null ? 0 : agent->ActiveCraftRecipeId;
+        if (agentId != 0 && agentId != rowId) return Pause("Another synthesis took control.");
+        if (addon == null || !addon->IsVisible)
+        {
+            if (attempted == forecast.Steps.Length &&
+                SynthesisFrame.Output(synthesisWindow.HasValue,attempted,forecast.Steps.Length,before,Count(inv,item),recipe.AmountResult))
+            {
+                Stop();
+                Status = "Output verified in inventory.";
+                return CraftResult.Completed;
+            }
+            if (synthesisWindow.HasValue && attempted < forecast.Steps.Length)
+                return Pause("Synthesis closed before the final action.",true);
+            if (now > until) return Pause("Synthesis or resulting inventory change was not confirmed.",synthesisWindow.HasValue);
+            return Wait(attempted == 0 ? "Waiting for synthesis." : "Checking synthesis outcome.");
+        }
+        if (synthesisWindow is {} id && id != addon->Id) return Pause("The synthesis window changed.");
+        if (now > until) return Pause($"Synthesis timed out. {Status}");
+        if (!addon->IsReady) return Wait("Waiting for the synthesis window.");
+        if (attempted == forecast.Steps.Length) return Wait("Waiting for synthesis to finish.");
+        var frame = ReadSynthesis(addon, agentId);
+        var identity = frame.Identity;
+        switch (frame.Check(key,item,forecast.Steps,attempted))
+        {
+            case StepCheck.Ready: break;
+            case StepCheck.Trial: return Pause("Trial synthesis cannot run a production order.");
+            case StepCheck.Unexpected: return Pause("Unexpected action. Finish this craft manually.");
+            case StepCheck.Unconfirmed: return Wait("Waiting for the game to confirm the step.");
+            case StepCheck.Animation: return Wait("Waiting for the crafting animation.");
+            case StepCheck.WrongCraft:
+                return Wait($"Recipe {rowId} expected. Event {identity.Event}/{identity.Result}, log {identity.Crafting}/{identity.Active}.");
+            case StepCheck.UnknownCraft: return Wait($"Cannot identify recipe {rowId} in the synthesis window.");
+            case StepCheck.WrongLimits:
+                return Wait($"Checking limits · progress {frame.MaxProgress}, durability {frame.MaxDurability}, quality {frame.MaxQuality}.");
+            case StepCheck.Changed:
+                return Wait($"Checking step {frame.Step} · progress {frame.Progress}, durability {frame.Durability}, CP {frame.Cp}, quality {frame.Quality}.");
+            default: return Pause("Unknown synthesis state.");
+        }
+        var action = JobActions(key.Job)[forecast.Steps[attempted].Id];
+        var type = action.Id >= 100000 ? ActionType.CraftAction : ActionType.Action;
+        var actions = ActionManager.Instance();
+        if (actions == null || actions->AnimationLock > 0 || actions->GetActionStatus(type,action.Id) != 0)
+            return Wait($"Waiting for {action.Name}.");
+        synthesisWindow ??= addon->Id;
+        if (!actions->UseAction(type,action.Id)) return Pause($"Could not confirm {action.Name}.");
+        attempted++;
+        until = now+15000;
+        return Wait($"{action.Name} · {attempted}/{forecast.Steps.Length}");
+    }
+}

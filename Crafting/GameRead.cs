@@ -116,8 +116,24 @@ internal sealed partial class CraftEngine
     }
 
     private string materials = "";
-    private static unsafe int Count(GameInventory* inv, uint item) =>
-        checked(inv->GetInventoryItemCount(item,false,false,false) + inv->GetInventoryItemCount(item,true,false,false));
+    // Match the coordinator's four-bag count, including HQ and rated outputs exactly once.
+    private static unsafe int Count(GameInventory* inv, uint item)
+    {
+        int count=0;
+        for (int page=0;page<4;page++)
+        {
+            var bag=inv->GetInventoryContainer((InventoryType)page);
+            if (bag==null || !bag->IsLoaded || bag->Type!=(InventoryType)page || bag->Size!=35 || bag->Items==null)
+                throw new InvalidOperationException("Output inventory is not ready.");
+            for (int i=0;i<bag->Size;i++)
+            {
+                var slot=bag->Items[i];
+                if(slot.IsSymbolic)throw new InvalidOperationException("Output inventory is changing.");
+                if(slot.ItemId==item && slot.Quantity>0)count=checked(count+slot.Quantity);
+            }
+        }
+        return count;
+    }
 
     internal static bool VerifiedInn(uint territory, uint? intendedUse) =>
         intendedUse == 2 && territory is 177 or 178 or 179 or 429 or 629 or 843 or 990 or 1205;

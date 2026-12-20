@@ -55,7 +55,8 @@ internal static class ProductionRouteTests
         Check(automatic.Next(Missing(),true,true,false)==NextStage.Gather,"recheck inventory on arrival");
         stock.Bags[5116]++;
 
-        int actions=0, pauses=0;
+        int actions=0, pauses=0, usedHq=0;
+        var made=new Dictionary<uint,int>();
         while (o.Done<o.Quantity && actions<455)
         {
             var current=Refresh();
@@ -69,12 +70,24 @@ internal static class ProductionRouteTests
                 stock.Slots=114; // simulate the user freeing space before resuming
             }
             foreach (var ingredient in step.Recipe.Parts)
+            {
+                var hq=stock.Hq.GetValueOrDefault(ingredient.Item);
+                int use=CraftEngine.DesiredHq(1,ingredient.Count,stock.Count(ingredient.Item)-hq,hq);
+                if (use<0 || use>hq) throw new InvalidDataException("Unavailable intermediate");
+                usedHq+=use;
+                stock.Hq[ingredient.Item]=hq-use;
                 stock.Bags[ingredient.Item]-=ingredient.Count;
+            }
             stock.Bags[step.Recipe.Item]=stock.Count(step.Recipe.Item)+step.Recipe.Yield;
+            made[step.Recipe.Id]=made.GetValueOrDefault(step.Recipe.Id)+1;
+            if (!step.Final)
+                stock.Hq[step.Recipe.Item]=stock.Hq.GetValueOrDefault(step.Recipe.Item)+step.Recipe.Yield;
             if (step.Final) { ++o.Done; --stock.Slots; }
             ++actions;
         }
         Check(actions==454 && o.Done==200 && pauses==1 && Refresh().Steps.Count==0 && stock.Bags.Values.All(x=>x>=0),"simulated full order, one space break");
+        Check(made[3626]==150 && made[3620]==52 && made[3623]==52 && made[34072]==200,"all four recipes");
+        Check(usedHq==254 && stock.Hq.Values.Sum()==0,"all HQ intermediate outputs used with permission");
         Check(ProductionRoute.For(j,false)==saved,"no authority carried into the next order");
         j.AutoInn=j.AutoGather=true;
         Check(ProductionRoute.For(j,false)==automatic,"saved automatic routes still honored");

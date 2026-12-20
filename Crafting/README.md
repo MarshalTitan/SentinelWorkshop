@@ -4,7 +4,13 @@
 
 Equip the crafting job and open a recipe in the Crafting Log. Select the materials you intend to use. On the Rotations page, choose **Preview Raphael** or **Preview custom**. This only reads the recipe, runs a simulation and shows the expected steps and quality. It never starts a craft or changes the selected materials.
 
-Production has a separate ingredient policy. The default is normal-quality inputs only. Select normal first to permit HQ for shortages, or HQ first to prioritize quality. A custom rotation can override that policy. The order verifies the actual material selection, recipe and enabled Synthesize button again before starting.
+Production has a separate ingredient policy. The default is normal-quality inputs only. If a subcraft can produce HQ ingots, choose **Dashboard → Ingredients → Normal first, then HQ** to allow their use once normal stock runs out. Choose HQ first to prioritize quality. A custom rotation can override that policy. The order verifies the actual material selection, recipe and enabled Synthesize button again before starting.
+
+## Continuing a subcraft order
+
+If you paused during synthesis, finish the open craft by hand and close the Crafting Log. Resume the existing order. Workshop counts the new item in your bags when it recalculates the remaining work. **Intermediate items** increases for verified subcrafts during the session. The main order counter increases only when the final item is produced.
+
+Workshop checks the live crafting event and recipe data even when the Crafting Log clears its active ID. If all recipe IDs are absent, the localized item name must match exactly. Each action also requires the expected synthesis limits, step, progress, durability and CP. Workshop waits for the animation to finish and the step to advance. After confirming the output in your bags it can close the matching log once. If the log stays busy, close it manually and resume.
 
 Workshop checks both the territory identifier and the game's inn-room classification before starting synthesis and before each action. The supported territory IDs are 177, 178, 179, 429, 629, 843, 990 and 1205. Disable Artisan and other automatic crafting tools before starting an order. Workshop blocks a loaded Artisan to avoid competing inputs.
 

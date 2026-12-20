@@ -1,0 +1,65 @@
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+
+namespace SentinelWorkshop;
+
+internal static class SynthesisTests
+{
+    internal static unsafe void Run()
+    {
+        int count=0;
+        void Check(bool pass,string label)
+        {
+            if (!pass) throw new InvalidDataException("Synthesis gate · "+label);
+            ++count;
+        }
+        const uint item=19947;
+        var input=new CraftInput(3626,9,68,5400,4900,600,100,490,2736,40,542,525,0,2736,0,
+            "100001,100002,100003,100283,100323,100403","","ingot");
+        var result=SolverWorker.Run(AppContext.BaseDirectory,input,15,default);
+        var steps=result.Steps;
+        Check(result.Normal==2736 && steps.Length>=2 && steps[^1].Progress>=490,"real ingot solve");
+        // Replay the normal synthesis window with the Crafting Log agent no longer reporting a row.
+        AddonSynthesis addon=default;
+        AtkValue* v=stackalloc AtkValue[18];
+        new Span<AtkValue>(v,18).Clear();
+        addon.AtkValues=v;
+        addon.AtkValuesCount=18;
+        v[1]=new(){Type=AtkValueType.Bool,Bool=false};
+        foreach (var (index,value) in new (int,uint)[]{(5,0),(6,490),(7,40),(8,40),(9,0),(15,1),(17,2736)})
+            v[index]=new(){Type=AtkValueType.UInt,UInt=value};
+        var ids=new SynthesisIdentity(0,3626,19947,0,0);
+        var f=CraftEngine.FromAddon(&addon,ids,false,true,600);
+        StepCheck Gate(SynthesisFrame x,int sent=0)=>x.Check(input,item,steps,sent);
+        Check(Gate(f)==StepCheck.Ready,"step one via crafting event");
+        foreach (var source in new SynthesisIdentity[]{new(3626,0,0,0,0),new(0,0,0,3626,0),new(0,0,0,0,3626)})
+            Check(Gate(f with {Identity=source})==StepCheck.Ready,"alternate live recipe field");
+        Check(Gate(f with {Identity=default})==StepCheck.UnknownCraft,"unidentified synthesis");
+        Check(CraftEngine.SameItemName("Molybdenum Ingot"," Molybdenum Ingot ") &&
+            !CraftEngine.SameItemName("Molybdenum Ingot","Molybdenum Ingot Replica") &&
+            !CraftEngine.SameItemName("","") && Gate(f with {Identity=default,NameMatches=true})==StepCheck.Ready,"exact caption fallback");
+        foreach (var clash in new[]{ids with {Agent=3623},ids with {Event=3623},ids with {Result=19945},
+                                    ids with {Crafting=3623},ids with {Active=3623}})
+            Check(Gate(f with {Identity=clash,NameMatches=true})==StepCheck.WrongCraft,"conflicting live identifier");
+        v[1].Bool=true;
+        Check(Gate(CraftEngine.FromAddon(&addon,ids,false,true,600))==StepCheck.Trial,"trial");
+        v[1].Bool=false;
+        addon.AtkValuesCount=17;
+        Check(Gate(CraftEngine.FromAddon(&addon,ids,false,true,600))==StepCheck.WrongLimits,"missing maximum");
+        Check(Gate(f with {MaxProgress=489})==StepCheck.WrongLimits && Gate(f with {MaxDurability=60})==StepCheck.WrongLimits,"different recipe limits");
+        Check(Gate(f with {Idle=false})==StepCheck.Animation,"crafting action in flight");
+        Check(Gate(f with {Quality=1})==StepCheck.Changed && Gate(f with {Cp=599})==StepCheck.Changed &&
+              Gate(f with {Progress=1})==StepCheck.Changed && Gate(f with {Durability=30})==StepCheck.Changed,"changed starting state");
+        Check(Gate(f with {Step=2})==StepCheck.Unexpected,"manual action before dispatch");
+        for (int i=0;i<steps.Length;i++)
+        {
+            Check(Gate(f,i)==StepCheck.Ready && Gate(f,i+1)==StepCheck.Unconfirmed,"advance once per confirmed step");
+            f=f with {Step=i+2,Progress=steps[i].Progress,Durability=steps[i].Durability,Cp=steps[i].Cp};
+        }
+        int n=steps.Length;
+        Check(SynthesisFrame.Output(true,n,n,450,451,1),"one verified ingot");
+        Check(!SynthesisFrame.Output(false,n,n,450,451,1) && !SynthesisFrame.Output(true,n-1,n,450,451,1) &&
+              !SynthesisFrame.Output(true,n,n,450,450,1) && !SynthesisFrame.Output(true,n,n,450,452,1),"reject unverified or ambiguous output");
+        Console.WriteLine($"PASS {count} synthesis checks including step one with no agent ID, Raphael and ingot output.");
+    }
+}

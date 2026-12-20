@@ -118,7 +118,7 @@ internal sealed partial class Feature : IDisposable
         tickAt = 0;
         ResetView();
         if (Book != null && pi != null)
-            engine = new CraftEngine(pi, data!, client!, player!, objects!, Book.Craft, SaveSoon, textures, gui);
+            engine = new CraftEngine(pi, data!, client!, player!, objects!, condition!, Book.Craft, SaveSoon, textures, gui);
         Refresh();
     }
     private void Logout(int type, int code) => SelectCharacter(0);

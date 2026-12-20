@@ -119,4 +119,5 @@ GatherTests.Run();
 GearTests.Run();
 ProductionRouteTests.Run();
 CraftTests.Run();
+SynthesisTests.Run();
 if (OperatingSystem.IsWindows() || args.Contains("--ui")) SurfaceTests.Run();

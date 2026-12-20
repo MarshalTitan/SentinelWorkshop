@@ -311,13 +311,16 @@ internal sealed partial class Feature
             Craft(j,order,craft,now); return;
         }
         if (moving is {} transfer) { VerifyMove(transfer,now); return; }
+        if (completedRecipe!=0 && (condition[Crafting] || condition[PreparingToCraft] || condition[ExecutingCraftingAction]))
+        {
+            if (now>=settleUntil)
+            { Stop("Craft confirmed. Close the Crafting Log and resume.");return; }
+            if (lease.IsHeld && now>=closeLogAt && engine?.CloseCompletedLog(completedRecipe)==true)
+                closeLogAt=long.MaxValue;
+            return;
+        }
         if (now<settleUntil && (condition[Crafting] || condition[PreparingToCraft] || condition[Occupied] || condition[OccupiedInQuestEvent]))
         {
-            if (completedRecipe!=0 && lease.IsHeld && now>=closeLogAt && condition[PreparingToCraft] && !condition[ExecutingCraftingAction])
-            {
-                closeLogAt=now+900;
-                engine?.CloseCompletedLog(completedRecipe);
-            }
             return;
         }
         completedRecipe=0;
@@ -451,7 +454,7 @@ internal sealed partial class Feature
         else if (ok) order.Done+=made;
         if (stock.Ratings.TryGetValue(step.Recipe.Item,out var tier))
         { session.Collectables++; session.Ratings[tier]=session.Ratings.GetValueOrDefault(tier)+1; }
-        craft=null; completedAt=0; dirty=true; progressAt=now; settleUntil=now+5500;
+        craft=null; completedAt=0; dirty=true; progressAt=now; settleUntil=now+12000;
         completedRecipe=step.Recipe.Id; closeLogAt=now+700;
         if (!ok) Stop("The result did not meet the HQ requirement.");
         else Status("Verified "+step.Recipe.Name+" × "+made);

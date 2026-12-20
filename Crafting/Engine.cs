@@ -1,5 +1,6 @@
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -19,6 +20,7 @@ internal sealed partial class CraftEngine : IDisposable
     private readonly IClientState client;
     private readonly IPlayerState player;
     private readonly IObjectTable objects;
+    private readonly ICondition conditions;
     private readonly CraftConfig config;
     private readonly Action save;
     private readonly ITextureProvider? textures;
@@ -30,20 +32,23 @@ internal sealed partial class CraftEngine : IDisposable
     private CraftInput? key, stable;
     private CraftPrediction? forecast;
     private string stats = "", preferred = "", rotationName = "";
-    private int progress, before, attempted, profile, target, preference;
-    private bool hq, active, sent, starting, disposed, sawWindow, allowAutoFallback, triedFallback;
+    private int before, attempted, profile, target, preference;
+    private bool hq, active, sent, disposed, allowAutoFallback, triedFallback;
+    private ushort? synthesisWindow;
+    private string expectedName = "";
     private uint rowId, item, zone;
     private long until;
     private readonly ulong owner;
 
     internal CraftEngine(IDalamudPluginInterface pi, IDataManager data, IClientState client, IPlayerState player,
-        IObjectTable objects, CraftConfig config, Action save, ITextureProvider? textures = null, IGameGui? gui = null)
+        IObjectTable objects, ICondition conditions, CraftConfig config, Action save, ITextureProvider? textures = null, IGameGui? gui = null)
     {
         this.pi = pi;
         this.data = data;
         this.client = client;
         this.player = player;
         this.objects = objects;
+        this.conditions = conditions;
         this.config = config;
         this.save = save;
         this.textures = textures;
@@ -70,7 +75,10 @@ internal sealed partial class CraftEngine : IDisposable
         }
         pending = null;
         if (active) Status = sent ? "Stopped. Finish the active craft manually." : "Stopped.";
-        active = sent = starting = false;
+        active = sent = false;
+        synthesisWindow = null;
+        attempted = 0;
+        expectedName = "";
         preview = false;
         rowId = 0;
         stable = null;
@@ -188,6 +196,7 @@ internal sealed partial class CraftEngine : IDisposable
         rowId = row.RowId;
         zone = client.TerritoryType;
         item = row.ItemResult.RowId;
+        expectedName = row.ItemResult.Value.Name.ExtractText().Trim();
         profile = mode;
         target = requested;
         hq = requireHq;
@@ -215,6 +224,8 @@ internal sealed partial class CraftEngine : IDisposable
             if (recipeId != rowId || recipe.ItemResult.RowId != item || player.ClassJob.RowId != recipe.CraftType.RowId+8)
                 return Pause("The active order or crafting job changed.");
             if (sent) return Advance(recipe,inv,now);
+            if (gui.GetAddonByName("Synthesis").IsVisible || gui.GetAddonByName("SynthesisSimple").IsVisible)
+                return Pause("A different synthesis started while preparing the recipe.");
             if (pending != null)
             {
                 if (!pending.IsCompleted) return Wait(preferred.Length == 0 ? "Raphael is solving off-thread…" : "Validating custom rotation…");
@@ -260,9 +271,9 @@ internal sealed partial class CraftEngine : IDisposable
             if (inv->GetEmptySlotsInBag() < 1) return Pause("Insufficient inventory space for a synthesis.");
             if (pi.InstalledPlugins.Any(x => x.IsLoaded && x.InternalName == "Artisan")) return Pause("Artisan became active.");
             before = Count(inv,item);
-            progress = attempted = 0;
-            starting = sent = true;
-            sawWindow = false;
+            attempted = 0;
+            sent = true;
+            synthesisWindow = null;
             until = now+15000;
             AtkValue arg = default;
             arg.SetInt(8);
@@ -274,76 +285,5 @@ internal sealed partial class CraftEngine : IDisposable
             return Pause(ex.Message);
         }
         catch { return Pause("Unable to verify recipe, action or solver data."); }
-    }
-
-    private static unsafe int StepValue(AddonSynthesis* addon, int i, AtkTextNode* text)
-    {
-        if (addon->AtkValues != null && i < addon->AtkValuesCount)
-        {
-            var field = addon->AtkValues[i];
-            if (field.Type is AtkValueType.Int or AtkValueType.UInt && field.Int is >=0 and <=65535)
-                return field.Int;
-        }
-        return Number(text);
-    }
-
-    // RecipeNote can appear several frames after the inventory confirms the result.
-    internal unsafe void CloseCompletedLog(uint completedRecipe)
-    {
-        if (active || gui==null || !Inn() || client.TerritoryType!=zone || owner!=player.ContentId ||
-            gui.GetAddonByName("Synthesis").IsVisible || gui.GetAddonByName("SynthesisSimple").IsVisible ||
-            gui.GetAddonByName("SelectYesno").IsVisible) return;
-        var agent=AgentRecipeNote.Instance();
-        var book=RecipeNote.Instance();
-        if (agent==null || agent->ActiveCraftRecipeId!=0 || book==null || book->RecipeList==null ||
-            !book->IsRecipeListReady || book->RecipeList->SelectedRecipe==null ||
-            book->RecipeList->SelectedRecipe->RecipeId!=completedRecipe) return;
-        var log=gui.GetAddonByName<AddonRecipeNote>("RecipeNote");
-        if (log!=null && log->IsReady && log->IsVisible) log->Close(true);
-    }
-
-    private unsafe CraftResult Advance(Recipe recipe, InventoryManager* inv, long now)
-    {
-        var addon = gui!.GetAddonByName<AddonSynthesis>("Synthesis");
-        var agent = AgentRecipeNote.Instance();
-        if (key == null || forecast == null || agent == null) return Pause("Lost the validated rotation.");
-        if (agent->ActiveCraftRecipeId != 0 && agent->ActiveCraftRecipeId != rowId)
-            return Pause("Another synthesis took control.");
-        if (addon == null || !addon->IsVisible || !addon->IsReady)
-        {
-            if (sawWindow && attempted == forecast.Steps.Length && agent->ActiveCraftRecipeId == 0
-                && Count(inv,item) >= before + recipe.AmountResult)
-            {
-                var log = gui.GetAddonByName<AddonRecipeNote>("RecipeNote");
-                if (log != null && log->IsReady && log->IsVisible) log->Close(true);
-                Stop();
-                Status = "Output verified in inventory.";
-                return CraftResult.Completed;
-            }
-            if (now > until) return Pause("Synthesis or resulting inventory change was not confirmed.",sawWindow);
-            return Wait(starting ? "Waiting for synthesis." : "Checking synthesis outcome.");
-        }
-        if (now > until) return Pause("The synthesis step did not advance. Workshop will not repeat an uncertain action.");
-        if (agent->ActiveCraftRecipeId != rowId) return Wait("Checking active recipe.");
-        int step = StepValue(addon,15,addon->StepNumber);
-        if (step <= 0 || Number(addon->MaxProgress) != key.Progress || Number(addon->MaxQuality) != key.Quality)
-            return Wait("Verifying native synthesis values.");
-        if (step > attempted+1) return Pause("Unexpected action. Finish this craft manually.");
-        if (step <= attempted || attempted >= forecast.Steps.Length) return Wait("Waiting for the game to confirm the step.");
-        var prior = attempted > 0 ? forecast.Steps[attempted-1] : new CraftStep(0,0,key.Durability,key.Cp);
-        progress = StepValue(addon,5,addon->CurrentProgress);
-        if (progress != prior.Progress || StepValue(addon,7,addon->CurrentDurability) != prior.Durability ||
-            objects.LocalPlayer?.CurrentCp != prior.Cp || attempted == 0 && StepValue(addon,9,addon->CurrentQuality) != key.Initial)
-            return Wait("Checking progress, durability and CP against the validated rotation.");
-        var action = JobActions(key.Job)[forecast.Steps[attempted].Id];
-        var type = action.Id >= 100000 ? ActionType.CraftAction : ActionType.Action;
-        var actions = ActionManager.Instance();
-        if (actions == null || actions->GetActionStatus(type,action.Id) != 0) return Wait($"Waiting for {action.Name}.");
-        if (!actions->UseAction(type,action.Id)) return Pause($"Could not confirm {action.Name}.");
-        starting = false;
-        sawWindow = true;
-        attempted++;
-        until = now+15000;
-        return Wait($"{action.Name} · {attempted}/{forecast.Steps.Length}");
     }
 }
