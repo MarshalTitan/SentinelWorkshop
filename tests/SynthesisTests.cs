@@ -46,6 +46,7 @@ internal static class SynthesisTests
         v[1].Bool=false;
         addon.AtkValuesCount=17;
         Check(Gate(CraftEngine.FromAddon(&addon,ids,false,true,600))==StepCheck.WrongLimits,"missing maximum");
+        addon.AtkValuesCount=18;
         Check(Gate(f with {MaxProgress=489})==StepCheck.WrongLimits && Gate(f with {MaxDurability=60})==StepCheck.WrongLimits,"different recipe limits");
         Check(Gate(f with {Idle=false})==StepCheck.Animation,"crafting action in flight");
         Check(Gate(f with {Quality=1})==StepCheck.Changed && Gate(f with {Cp=599})==StepCheck.Changed &&
