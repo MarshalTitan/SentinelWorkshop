@@ -16,6 +16,8 @@ Use **Maximum quality** for ordinary final items and **Maximum collectability** 
 
 ## Continuing a subcraft order
 
+Trained Eye spends 250 CP and preserves durability. For example, a 40-durability Molybdenum Ingot starting at 550 CP should show 40 durability, 300 CP, full quality and zero progress at step 2. Workshop checks these values before sending the next action.
+
 Full quality still requires full progress. When Raphael predicts full quality after Trained Eye or another action, Workshop checks whether Basic Synthesis, Careful Synthesis or Groundwork can finish in one step. It uses the first verified option. If more work is needed, it keeps the remaining steps and checks again after each simulated action. Custom rotations keep their exact sequence.
 
 During synthesis, an action request is sent once. If the game delays confirmation, Workshop checks the visible counters against the expected step, progress, durability and CP in the same window. It waits up to 15 seconds for confirmation and pauses if it cannot verify the action. Check History for the reason before resuming.
@@ -50,7 +52,7 @@ Stop cancels a pending solve and prevents further automatic actions. If synthesi
 
 Run `python Crafting/build.py` from the repository root before the .NET build. The Windows workflow uses Rust 1.94.0 and Cargo with the committed dependency lock. The script verifies a pinned source archive, compiles the worker locally, runs two solves with different stats and checks custom simulations. It generates the expected executable SHA-256 for inclusion in the plugin. The installer check requires the same executable and the bundled notices. A developer build without those generated files can display the interface but cannot run a solve.
 
-The adapter in `worker.rs` uses the unmodified [Raphael solver and simulator v0.29.3](https://github.com/KonaeAkira/raphael-rs/tree/9311b0d262259bd8db727fbec2dfd08ff453b87b) under Apache-2.0. The installer contains the upstream license and dependency notices in `assets/Raphael-LICENSES.txt`. No external solver installation, account or web request is used during play.
+The adapter in `worker.rs` uses the [Raphael solver and simulator v0.29.3](https://github.com/KonaeAkira/raphael-rs/tree/9311b0d262259bd8db727fbec2dfd08ff453b87b) under Apache-2.0. After verifying the archive hash, `build.py` changes only Trained Eye’s base durability cost from 10 to 0 in `raphael-sim/src/actions.rs`. This applies to rotation search and both simulation passes. The build fails if the expected implementation changes. The installer contains the upstream license and dependency notices in `assets/Raphael-LICENSES.txt`. No external solver installation, account or web request is used during play.
 
 Each request runs a local child process from the fixed plugin path `assets/SentinelSolver.exe` after a digest check. The adapter accepts only numbers and action-ID lists. It uses one Rayon thread, requests below-normal process priority and checks elapsed time and private memory roughly every 100 ms. The default timeout is 40 seconds, configurable from 5 to 90 seconds. A sampled private-memory reading above 768 MiB cancels the solve. The budget is sampled and transient usage can exceed it.
 

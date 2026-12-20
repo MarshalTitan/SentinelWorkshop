@@ -55,6 +55,9 @@ internal static class ProductionRouteTests
         Check(automatic.Next(Missing(),true,true,false)==NextStage.Gather,"recheck inventory on arrival");
         stock.Bags[5116]++;
 
+        var input=SynthesisTests.Ingot;
+        var rotation=SolverWorker.Run(AppContext.BaseDirectory,input,15,default).Steps;
+        var afterEye=new SynthesisFrame(new(0,3626,19947,0,0),false,false,true,2,0,40,2736,300,490,40,2736);
         int actions=0, pauses=0, usedHq=0, nestedHq=0, firstPliersHq=0;
         var made=new Dictionary<uint,int>();
         while (o.Done<o.Quantity && actions<455)
@@ -63,6 +66,15 @@ internal static class ProductionRouteTests
             if (current.Error!="" || automatic.Next(Missing(),true,false,false)!=NextStage.PrepareCraft)
                 throw new InvalidDataException("Unexpected production interruption");
             var step=current.Steps.First();
+            if (actions==2)
+                Check(current.Crafts==452 && o.Done==0 && step.Recipe.Id==3626 && step.Crafts==148,
+                    "452 crafts remaining with no premature final credit");
+            if (step.Recipe.Id==3626 && (afterEye.Check(input,step.Recipe.Item,rotation,1)!=StepCheck.Ready ||
+                rotation.Length!=2 || rotation[1].Id!=100001 || rotation[1].Progress<input.Progress))
+                throw new InvalidDataException("Ingot blocked after Trained Eye");
+            if (step.Final && o.Done==0)
+                Check(actions==254 && stock.Count(19947)==600 && stock.Count(19945)==200,
+                    "all required intermediates in bags before the first pliers");
             if (step.Final && !stock.Space(j.Reserve))
             {
                 ++pauses;
@@ -80,7 +92,11 @@ internal static class ProductionRouteTests
                 stock.Hq[ingredient.Item]=hq-use;
                 stock.Bags[ingredient.Item]-=ingredient.Count;
             }
-            stock.Bags[step.Recipe.Item]=stock.Count(step.Recipe.Item)+step.Recipe.Yield;
+            int before=stock.Count(step.Recipe.Item);
+            stock.Bags[step.Recipe.Item]=before+step.Recipe.Yield;
+            if (step.Recipe.Id==3626 && !SynthesisFrame.Output(true,2,rotation.Length,before,
+                stock.Count(step.Recipe.Item),step.Recipe.Yield))
+                throw new InvalidDataException("Unverified ingot output");
             made[step.Recipe.Id]=made.GetValueOrDefault(step.Recipe.Id)+1;
             if (!step.Final)
                 stock.Hq[step.Recipe.Item]=stock.Hq.GetValueOrDefault(step.Recipe.Item)+step.Recipe.Yield;

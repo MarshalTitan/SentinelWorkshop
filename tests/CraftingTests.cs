@@ -58,6 +58,8 @@ internal static class CraftTests
         Reject<InvalidDataException>(()=>SolverWorker.Parse(input,"SW1 0 0 3 100001:12:50:400"),"incomplete output");
         Reject<InvalidDataException>(()=>SolverWorker.Parse(input,"SW1 0 0 3 100371:240:50:400"),"unavailable action");
         Reject<InvalidDataException>(()=>SolverWorker.Parse(input,"SW1 0 0 3 100001:240:50:500"),"CP mismatch");
+        Reject<InvalidOperationException>(()=>SolverWorker.Parse(input,"SW1 500 500 6 100283:0:50:150,100323:270:40:118"),
+            "reject legacy Trained Eye cost before synthesis");
         // Validate through the same worker and protocol the plugin invokes.
         string directory = AppContext.BaseDirectory;
         Check(SolverWorker.Digest.Length==64,"compiled worker hash");
@@ -65,7 +67,8 @@ internal static class CraftTests
         var low = SolverWorker.Run(directory,input with { Skill = 300, BaseProgress = 40 },15,default);
         Check(normal.Floor==500 && low.Floor==500 && low.Steps.Length>normal.Steps.Length,"Raphael re-solve with equipment change");
         var manual = SolverWorker.Run(directory,input with {Custom="100283,100323"},15,default);
-        Check(manual.Steps.Select(s=>s.Id).SequenceEqual([100283u,100323u]) && manual.Floor==500,"custom simulation");
+        Check(manual.Steps.Select(s=>s.Id).SequenceEqual([100283u,100323u]) && manual.Floor==500 &&
+            manual.Steps[0].Durability==60 && manual.Steps[1].Durability==50,"custom Trained Eye simulation");
         Reject<InvalidOperationException>(()=>SolverWorker.Run(directory,input with {Custom="100283"},15,default),"incomplete manual rotation");
         Reject<InvalidOperationException>(()=>SolverWorker.Run(directory,input with {Custom="100283,100323",Cp=200},15,default),"CP shortfall");
         Reject<OperationCanceledException>(()=>SolverWorker.Run(directory,input,15,new CancellationToken(true)),"cancel");

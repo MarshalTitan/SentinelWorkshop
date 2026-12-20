@@ -41,8 +41,12 @@ internal readonly record struct SynthesisFrame(
         if (MaxProgress != input.Progress || MaxDurability != input.Durability || MaxQuality != input.Quality)
             return StepCheck.WrongLimits;
         var prior = attempted == 0 ? new CraftStep(0,0,input.Durability,input.Cp) : steps[attempted-1];
-        return Progress == prior.Progress && Durability == prior.Durability && Cp == prior.Cp &&
-            (attempted != 0 || Quality == input.Initial) ? StepCheck.Ready : StepCheck.Changed;
+        // Trained Eye changes only CP and quality. Confirm the quality update
+        // before releasing the next action, even if the step counter arrived first.
+        if (attempted == 0 && Quality != input.Initial || prior.Id == 100283 && Quality != input.Quality)
+            return StepCheck.Changed;
+        return Progress == prior.Progress && Durability == prior.Durability && Cp == prior.Cp
+            ? StepCheck.Ready : StepCheck.Changed;
     }
 
     // The addon's numeric values can still describe the previous action when
@@ -186,7 +190,11 @@ internal sealed partial class CraftEngine
                 return Wait($"Checking limits · progress {frame.MaxProgress}, durability {frame.MaxDurability}, quality {frame.MaxQuality}.");
             case StepCheck.Changed:
                 var prior = attempted == 0 ? new CraftStep(0,0,key.Durability,key.Cp) : forecast.Steps[attempted-1];
-                return Wait($"Step {frame.Step} · progress {frame.Progress}/{prior.Progress}, durability {frame.Durability}/{prior.Durability}, CP {frame.Cp}/{prior.Cp}, quality {frame.Quality}.");
+                string difference = frame.Progress != prior.Progress ? $"progress {frame.Progress}, expected {prior.Progress}" :
+                    frame.Durability != prior.Durability ? $"durability {frame.Durability}, expected {prior.Durability}" :
+                    frame.Cp != prior.Cp ? $"CP {frame.Cp}, expected {prior.Cp}" :
+                    $"quality {frame.Quality}, expected {(attempted == 0 ? key.Initial : key.Quality)}";
+                return Wait($"Step {frame.Step} · {difference}.");
             default: return Pause("Unknown synthesis state.");
         }
         var action = JobActions(key.Job)[forecast.Steps[attempted].Id];

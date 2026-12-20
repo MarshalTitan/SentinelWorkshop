@@ -85,6 +85,10 @@ internal static partial class SolverWorker
         for (int i = 0; i < steps.Length; ++i)
         {
             var step = steps[i];
+            // Reject a stale Trained Eye model before the Crafting Log spends materials.
+            if (step.Id == 100283 && (i != 0 || step.Progress != 0 || step.Durability != input.Durability ||
+                step.Cp != input.Cp - 250 || floor != input.Quality))
+                throw new InvalidOperationException("Trained Eye prediction is inconsistent. Update Workshop before crafting.");
             if (step.Progress < priorProgress || step.Durability > input.Durability || step.Cp > priorCp
                 || (i < steps.Length - 1 && (step.Durability == 0 || step.Progress >= input.Progress)))
                 throw new InvalidDataException();

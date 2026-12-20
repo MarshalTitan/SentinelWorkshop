@@ -29,13 +29,29 @@ with zipfile.ZipFile(archive) as z:
         p = dest.joinpath(*parts)
         p.parent.mkdir(parents=True,exist_ok=True)
         p.write_bytes(z.read(k))
+
+# Correct the pinned action model once, before both solver and simulator are
+# compiled. A replay-only adjustment would still search with the wrong budget.
+actions = dest / "raphael-sim" / "src" / "actions.rs"
+rust = actions.read_text(encoding="utf-8")
+marker = "impl ActionImpl for TrainedEye {"
+cost = "fn base_durability_cost(_state: &SimulationState, _settings: &Settings) -> u16 {\n        10\n    }"
+before, _, tail = rust.partition(marker)
+body, end, after = tail.partition("\n}\n")
+if rust.count(marker) != 1 or not end or body.count(cost) != 1:
+    raise ValueError("Review the pinned Trained Eye durability model before building")
+notice = "// Modified by Sentinel Workshop: Trained Eye consumes CP and no durability.\n"
+body = body.replace(cost, cost.replace("        10", "        0"))
+actions.write_bytes((before + notice + marker + body + end + after).encode("utf-8"))
+
 (work/"src").mkdir(exist_ok=True)
 for source,target in [("Worker.toml","Cargo.toml"),("Worker.lock","Cargo.lock"),("worker.rs","src/main.rs")]:
     shutil.copyfile(base/source, work/target)
 subprocess.run(["cargo","build","--release","--locked"],cwd=work,check=True)
 exe = out/"SentinelSolver.exe"
 shutil.copy2(work/"target"/"release"/("sentinel-solver.exe" if os.name=="nt" else "sentinel-solver"),exe)
-licenses = ["Sentinel Workshop uses the unmodified Raphael 0.29.3 solver and simulator.",
+licenses = ["Sentinel Workshop uses the Raphael 0.29.3 solver and simulator.",
+    "Sentinel Workshop modifies raphael-sim/src/actions.rs so Trained Eye costs zero durability.",
     "https://github.com/KonaeAkira/raphael-rs/tree/"+pin,
     "The command adapter is part of Workshop.", (dest/"LICENSE").read_text(encoding="utf-8")]
 deps=json.loads(subprocess.check_output(["cargo","metadata","--locked","--format-version","1","--filter-platform","x86_64-pc-windows-msvc"],cwd=work))
@@ -64,7 +80,9 @@ def solve(base,actions="0",ok=True):
 a=solve(40)
 b=solve(180)
 if a==b: raise RuntimeError("Changing the base progress did not change the rotation")
-solve(180,"100283,100323")
+custom = solve(180,"100283,100323")
+if custom.split()[-1] != "100283:0:60:150,100323:270:50:118":
+    raise RuntimeError("Unexpected Trained Eye or Delicate Synthesis cost: " + custom)
 solve(40,"100283,100323",False)
 solve(180,"100001,100283",False)
 solve(180,"100371,100001",False)
