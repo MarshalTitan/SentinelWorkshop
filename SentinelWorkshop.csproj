@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.1</Version>
+    <Version>0.1.0.2</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
-    <Description>Use Gather + craft in /sworkshop to gather missing materials with GatherBuddy Reborn, travel with Lifestream and equip saved crafting gearsets in a verified inn. Start and Resume still use your saved settings. Works independently of Sentinel Hub.</Description>
+    <Description>Use /sworkshop for built-in Miner and Botanist routes, gathering orders and inn crafting. Gather + craft can turn in collectables with Sentinel Exchange 0.1.0.1, pause before the scrip cap or spend on approved rewards. Travel uses Lifestream and vnavmesh. GatherBuddy Reborn remains available for special routes.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelWorkshop</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;workshop</Tags>

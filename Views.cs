@@ -25,7 +25,7 @@ internal sealed partial class Feature
     internal string query="";
     private string name="";
     private Formula[]? results;
-    private bool onlyCollectable;
+    private bool onlyCollectable,showGatherOrders;
     internal Order? draft;
     private Guid deleting, edit, editing;
     private Plan? preview;
@@ -54,6 +54,7 @@ internal sealed partial class Feature
         draft=null; results=null; query=name=""; cursor=offset=0; drag=-1; previousPage=-1;
         draftFarm=null; material=0; deleting=edit=editing=Guid.Empty;
         marketQuery=marketMessage=storageHint=""; offers=appraisers=null; selectedList=0;
+        restockOnly=false; rewardCurrency=0; showGatherOrders=false;
         stock=new(); plan=all=new(); dirty=true; preview=null; overlayFirst=true; onlyCollectable=false;
         bellAt=0; bellHint=""; retainer=0; storageTime=marketAt=0; readiness=null; inventoryAt=0; engine?.Stop();
         if (Book is {} j)
@@ -65,11 +66,12 @@ internal sealed partial class Feature
     private void Page(int page,ObsidianCanvas c,Journal j)
     {
         if (page!=previousPage)
-        { cursor=0; drag=-1; deleting=Guid.Empty; previousPage=page; results=null; }
+        { cursor=0; drag=-1; deleting=Guid.Empty; previousPage=page; results=null; showGatherOrders=false; }
         switch(page)
         {
             case 1: Orders(c,j); break;
             case 2: case 7: Browser(c,j,page==7); break;
+            case 4 when showGatherOrders: GatheringOrders(c,j); break;
             case 3: case 4: case 10: Materials(c,j,page); break;
             case 5: Monsters(c,j); break;
             case 6:
@@ -119,9 +121,40 @@ internal sealed partial class Feature
     private void AutoButton(ObsidianCanvas c,Journal j,float y)
     {
         if (c.Button("one-order","Gather + craft",16,y,205,45,color:Mint,
-            hint:"This order only. Gather supported ingredients, travel to an inn and equip saved crafting gearsets. Manual sources and spending limits stay in effect."))
+            hint:"Run this order only. Includes gathering, paid teleports, saved gearsets and the selected turn-in policy."))
             Start(j,true);
-        c.Text(c.Width<800?"One order   ·   Inn travel and gearsets":"This order only   ·   Gather, travel to an inn and equip crafting gear.",239,y+22,19,c.Width-254,Silver);
+        c.Text(c.Width<800?"One order   ·   Paid travel":"This order only   ·   Paid travel, inn crafting and saved gearsets",239,y+22,19,c.Width-254,Silver);
+    }
+    private void DeliveryControls(ObsidianCanvas c,Journal j,Order o,float y)
+    {
+        int selected=j.Lists.FindIndex(l=>l.Id==o.SpendList);
+        if(editable && o.Farm==null)
+        {
+            int choice=o.KeepCollectables?1:o.SpendList==Guid.Empty?0:selected<0?2+j.Lists.Count:selected+2;
+            string[] options=["Until scrip cap","Keep in bags",..j.Lists.Select(l=>"Spend · "+l.Name),
+                ..(choice==2+j.Lists.Count?new[]{"List missing"}:Array.Empty<string>())];
+            if(Choice(c,y,"Gather + craft turn-ins",ref choice,options))
+            {
+                o.KeepCollectables=choice==1;
+                o.SpendList=choice>=2 ? j.Lists[choice-2].Id : Guid.Empty;
+                if (o.KeepCollectables) o.Delivering=false;
+                Changed();
+            }
+            if(c.Button("rewards","Rewards",16,y+54,152,40,ObsidianIcon.BagCheck))
+                OpenRewards(j,o.SpendList);
+            string info=o.KeepCollectables?"Pause at the bag reserve.":o.SpendList!=Guid.Empty?
+                "Only approved rewards within your list limits.":"Exchange in Mor Dhona   ·   No automatic spending";
+            c.Text(info,186,y+74,18,c.Width-204,o.SpendList==Guid.Empty?Silver:Gold);
+        }
+        else
+        {
+            var f=j.Farms.Find(f=>f.Id==o.Farm);
+            bool active=running?deliveryEnabled:f?.AutoDeliver==true;
+            var list=j.Lists.Find(l=>l.Id==DeliveryPlan.List(o,f));
+            string policy=!active?"Saved settings":list==null?"Until scrip cap":"Spend · "+list.Name;
+            Line(c,y+22,"Turned in · scrips earned",$"{o.Sent:N0}  ·  +{o.Earned:N0}",Mint);
+            Line(c,y+72,policy,deliveryCap>0?$"{deliveryFunds:N0} / {deliveryCap:N0} at last check":"",Silver);
+        }
     }
     private void Dashboard(ObsidianCanvas c,Journal j)
     {
@@ -147,9 +180,10 @@ internal sealed partial class Feature
         RefreshProviders(Environment.TickCount64);
         bool offer=CanAutomate(j);
         bool artisan=!r.Gathered && (Loaded("Artisan") || requestedArtisan!=null);
-        bool full=r.Collectable && o.Farm==null && stock.Condition>=0 && Plan.Left(o,stock,r)>stock.Slots-j.Reserve;
+        bool delivery=r.Collectable && !o.Maintain;
+        bool full=r.Collectable && o.Farm==null && (!delivery || o.KeepCollectables || running && !deliveryEnabled) && stock.Condition>=0 && Plan.Left(o,stock,r)>stock.Slots-j.Reserve;
         bool ingredients=editable && !r.Gathered && plan.Steps.Any(x=>!x.Final);
-        float extra=(offer || automaticOrder?58:0)+(artisan?58:0)+(full?39:0)+(ingredients?53:0);
+        float extra=(offer || automaticOrder && !r.Gathered?58:0)+(artisan?58:0)+(full?39:0)+(ingredients?53:0)+(delivery?106:0);
         var active=Card(c,230,268+extra,r.Name,ObsidianIcon.Gear);
         int done=o.Maintain?o.Quantity-Plan.Left(o,stock,r):o.Done;
         Line(active,96,$"{Job(r.Job)}  ·  Lv. {r.Level}",$"{done:N0} / {o.Quantity:N0}");
@@ -162,7 +196,8 @@ internal sealed partial class Feature
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Normal first, then HQ allows HQ intermediates when normal stock runs out. Custom rotation overrides still apply.");
             buttons+=53;
         }
-        if (offer || automaticOrder)
+        if (delivery) { DeliveryControls(active,j,o,buttons); buttons+=106; }
+        if (offer || automaticOrder && !r.Gathered)
         {
             if (offer) AutoButton(active,j,buttons);
             else Hint(active,buttons+22,"Gather + craft   ·   Gathering, inn travel and crafting gearsets enabled for this order",Mint);
@@ -205,7 +240,7 @@ internal sealed partial class Feature
         var estimate=s is {Crafts:>0}?s.Seconds/s.Crafts*plan.Crafts:0;
         Line(box,344,"Crafts left · estimate",$"{plan.Crafts:N0}  ·  {(estimate>0?$"{estimate/60:N1} min":"—")}",Silver);
         Line(box,385,"Intermediate items",$"{s?.Intermediate??0:N0}");
-        var list=j.Lists.Find(x=>x.Id==j.Farms.Find(p=>p.Id==o.Farm)?.List);
+        var list=j.Lists.Find(x=>x.Id==(j.Farms.Find(p=>p.Id==o.Farm)?.List??o.SpendList));
         var wishes=(list!=null?list.Items:j.Lists.SelectMany(x=>x.Items)).Where(w=>w.Enabled);
         Line(box,426,"Shopping · received · left",$"{wishes.Sum(x=>(long)x.Purchased):N0} · {wishes.Sum(x=>(long)x.Remaining(stock.Count(x.Item))):N0}",Mint);
         End(c,986+extra);
@@ -237,7 +272,7 @@ internal sealed partial class Feature
             if (editable)
             {
                 if (Reorder(c,j,y+9,j.Orders,i,c.Width-10)) break;
-                if (o.Farm==null && c.Button("change"+i,"Edit",c.Width-265,y+57,88,36))
+                if (o.Farm==null && o.Sent==0 && !o.Delivering && catalog.All.GetValueOrDefault(o.Recipe)?.Gathered!=true && c.Button("change"+i,"Edit",c.Width-265,y+57,88,36))
                 { draft=o with {}; edit=o.Id; preview=null; settings.Page=2; }
                 if (c.Button("cancel"+i,deleting==o.Id?"Confirm":"Cancel",c.Width-163,y+57,151,36,color:Danger))
                 {
@@ -287,7 +322,7 @@ internal sealed partial class Feature
             {
                 if (r.Gathered)
                 {
-                    draftFarm=new(){Recipe=r.Id, Free=j.Reserve, Inn=j.Inn};
+                    draftFarm=new(){Recipe=r.Id, Free=j.Reserve, Inn=j.Inn, AutoDeliver=true};
                     appraisers=null;settings.Page=8;
                 }
                 else { draft=new(){ Recipe=r.Id,Profile=r.Collectable?2:0 }; edit=Guid.Empty; preview=null; }
@@ -330,7 +365,7 @@ internal sealed partial class Feature
             }
             if (c.Button("template","Template",width+12,y,width,46)) { j.Templates.Add(o.Copy()); Changed("Template saved."); }
             if (r.Collectable && c.Button("farm","Scrip farm",width*2+24,y,width,46))
-            { draftFarm=new(){Recipe=r.Id, Tier=o.Target, Free=j.Reserve, Inn=j.Inn}; appraisers=null; settings.Page=8; }
+            { draftFarm=new(){Recipe=r.Id, Tier=o.Target, Free=j.Reserve, Inn=j.Inn, AutoDeliver=true}; appraisers=null; settings.Page=8; }
         }
         End(c,y+60);
     }

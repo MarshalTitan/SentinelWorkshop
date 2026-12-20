@@ -170,7 +170,7 @@ internal sealed partial class CraftEngine
     }
 
     internal static (int Target, int Minimum) Goal(int profile, int requested, bool hq, bool canHq,
-        bool collectible, int full, int required)
+        bool collectible, int full, int required, int minRating=0)
     {
         if (profile is < 0 or > 5 || requested is < 0 or > 65535 || full is < 0 or > 65535)
             throw new InvalidDataException();
@@ -178,13 +178,18 @@ internal sealed partial class CraftEngine
         if ((profile is 2 or 3) && !collectible) throw new InvalidOperationException("Select a collectable recipe.");
         if (profile == 3 && requested == 0) throw new InvalidOperationException("Enter a positive collectability target.");
         int minimum = Math.Max(required, hq ? full : profile == 3 ? requested * 10 : 0);
+        if (minRating!=0)
+        {
+            if (!collectible || minRating is <0 or >65535) throw new InvalidOperationException("Invalid appraisal tier.");
+            minimum=Math.Max(minimum,minRating*10);
+        }
         if (minimum > full) throw new InvalidOperationException("Requested quality exceeds the recipe maximum.");
         var wanted = profile is 1 or 3 or 4 || !canHq && !collectible ? minimum : full;
         return (Math.Max(wanted,minimum), minimum);
     }
 
     private unsafe CraftInput Read(Recipe recipe, RecipeNote.RecipeEntry* selected, AddonRecipeNote* note,
-        GameInventory* inv, int profile, int target, bool requireHq, string custom, string ingredients)
+        GameInventory* inv, int profile, int target, bool requireHq, string custom, string ingredients,int minRating=0)
     {
         var local = objects.LocalPlayer ?? throw new InvalidDataException();
         var job = (int)player.ClassJob.RowId;
@@ -214,7 +219,7 @@ internal sealed partial class CraftEngine
         var initial = selected->MaterialQualityFactor == 0 ? 0 : Number(note->SelectedRecipeStartingQuality);
         if (initial < 0 || initial > max)
             throw new InvalidOperationException("Cannot verify initial quality. Check the Crafting Log.");
-        var goals = Goal(profile,target,requireHq,recipe.CanHq,(recipe.ItemResult.Value.AlwaysCollectable || recipe.ItemResult.Value.IsCollectable && recipe.CollectableMetadata.RowId != 65535),max,checked((int)recipe.RequiredQuality));
+        var goals = Goal(profile,target,requireHq,recipe.CanHq,(recipe.ItemResult.Value.AlwaysCollectable || recipe.ItemResult.Value.IsCollectable && recipe.CollectableMetadata.RowId != 65535),max,checked((int)recipe.RequiredQuality),minRating);
         var ui = UIState.Instance();
         if (ui == null) throw new InvalidDataException();
         var allowed = new List<uint>();

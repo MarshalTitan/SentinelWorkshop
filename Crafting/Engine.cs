@@ -197,7 +197,7 @@ internal sealed partial class CraftEngine : IDisposable
         return Wait("Opening Crafting Log.");
     }
 
-    internal unsafe CraftResult Tick(uint recipeId, bool intermediate, string rotationName, bool requireHq, int profile = 0, int target = 0)
+    internal unsafe CraftResult Tick(uint recipeId, bool intermediate, string rotationName, bool requireHq, int profile = 0, int target = 0, int minRating=0)
     {
         try
         {
@@ -237,7 +237,7 @@ internal sealed partial class CraftEngine : IDisposable
                 return Wait("Waiting for the exact recipe.");
             if (!PrepareMaterials(window,row,inv,preference,out var amounts))
                 return Wait("Selecting approved materials.");
-            var latest = Read(recipe,row,window,inv,this.profile,this.target,hq,preferred,amounts);
+            var latest = Read(recipe,row,window,inv,this.profile,this.target,hq,preferred,amounts,minRating);
             if (stable != latest)
             {
                 stable = latest;

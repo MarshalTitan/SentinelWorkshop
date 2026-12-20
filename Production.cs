@@ -21,9 +21,11 @@ public sealed record Order
     public int Cycles;
     public long Earned;
     public int Sent;
+    public bool Delivering, KeepCollectables;
+    public Guid SpendList;
     public int? GatherBaseline;
     public DateTimeOffset? Began;
-    public Order Copy() => this with { Id = Guid.NewGuid(), GatherBaseline=null, Done = 0, Cycles = 0, Earned = 0, Sent = 0, Began = null };
+    public Order Copy() => this with { Id = Guid.NewGuid(), GatherBaseline=null, Done = 0, Cycles = 0, Earned = 0, Sent = 0, Began = null, Delivering=false, SpendList=Guid.Empty };
 }
 
 public sealed record Session
@@ -45,6 +47,7 @@ public sealed partial class Journal
     public Dictionary<uint, int> Gearsets = [];
     public int Reserve = 4, Repair = 15, DarkMatter, Inn, AltInn, StallMinutes = 15;
     public bool AutoGear, AutoInn, AutoGather, AutoStorage, AutoHunt;
+    public int GatheringProvider;
     public bool Overlay, OverlayMinimized, Lock;
     public float OverlayWidth = 474, OverlayHeight = 239, X = 48, Y = 85;
     public float? OverlayOpacity;
@@ -82,15 +85,18 @@ internal sealed class Stock
 }
 internal sealed class Recipes
 {
+    public Dictionary<uint,List<NativeSite>> NativeSites = [];
     public Dictionary<uint, Formula> All = [];
     public Dictionary<uint, List<Formula>> ByItem = [];
     public Dictionary<uint, string> Names = [];
     public Dictionary<uint, List<string>> Nodes = [];
-    public void GatheringSource(uint item,string name,uint job,int level)
+    public void GatheringSource(uint item,string name,uint job,int level,bool collectable=true)
     {
         if (item==0 || item>0x7fffffffu || job is <16 or >18 || string.IsNullOrWhiteSpace(name)) return;
+        // Preserve the existing saved IDs for collected items. Never register
+        // gathering as an intermediate crafting recipe in ByItem.
         uint key=0x80000000u|item;
-        All.TryAdd(key,new(key,item,name,job,level,1,true,false,[],true));
+        All.TryAdd(key,new(key,item,name,job,level,1,collectable,false,[],true));
         Names[item]=name;
     }
     public void Add(Formula r)
@@ -128,7 +134,9 @@ internal sealed class Plan
                 var qty = Left(o, s, r);
                 if (r.Gathered)
                 {
-                    if (o.Farm==null) throw new InvalidDataException("Choose a gathering profile.");
+                    if (r.Collectable && o.Farm==null) throw new InvalidDataException("Choose a gathering profile.");
+                    if (!r.Collectable && (o.Farm!=null || o.Maintain || o.RequireHq || o.Done>o.Quantity))
+                        throw new InvalidDataException("Choose a fixed quantity for a gathering order.");
                     p.Count=checked(p.Count+qty);
                 }
                 else if (qty > 0) Expand(o, r, qty, true);

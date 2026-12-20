@@ -130,6 +130,12 @@ internal sealed partial class Feature
     {
         if (!list.Any(n=>n.Short>0 && GatherRoute(n.Route)))
         { gatherHint="Check the selected source in Materials."; return false; }
+        int provider=Book?.GatheringProvider??0;
+        if (provider!=2)
+        {
+            if (StartNative(list,now)) return true;
+            if (provider==1 || !Loaded("GatherBuddyReborn")) return false;
+        }
         if (!Loaded("GatherBuddyReborn"))
         { gatherHint="GatherBuddy Reborn is unavailable."; return false; }
         if (now<gatherRetryAt) return false;
@@ -200,7 +206,7 @@ internal sealed partial class Feature
             stock=fresh; dirty=true;
         }
         bool met=gatherBatch.Observe(stock,out int gain);
-        if (gain>0) { session!.Gathered+=gain; progressAt=now; SaveSoon(); }
+        if (gain>0) { session!.Gathered+=gain; CreditOrdinary(j,gain); progressAt=now; SaveSoon(); }
         var order=j.Orders[0];
         var farm=j.Farms.Find(f=>f.Id==order.Farm);
         if (!met && !stock.Space(Math.Max(j.Reserve,farm?.Free??0)))

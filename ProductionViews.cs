@@ -25,16 +25,29 @@ internal sealed partial class Feature
     {
         Heading(c,Pages[page].Label,page switch
         {
-            4 => "Use saved gathering settings or run one order with Gather + craft.",
+            4 => "Built-in routes use saved Miner and Botanist gearsets, vnavmesh and Lifestream.",
             10 => "Open a saddlebag or select a retainer at a bell to verify contents.",
             _ => all.Error!=""?all.Error:"All orders   ·   Each held item is reserved only once."
         });
         float y=110;
+        if (page==4)
+        {
+            if (c.Button("gather-orders","Gather items",16,y,208,45,ObsidianIcon.Plus,Mint))
+                showGatherOrders=true;
+            c.Text("Gather materials without a recipe",242,y+22,19,c.Width-255,Silver);
+            y+=61;
+            string[] modes=["Built-in first","Built-in only","GatherBuddy only"];
+            if (editable) Choice(c,y,"Gathering provider",ref j.GatheringProvider,modes);
+            else Line(c,y+22,"Gathering provider",modes[Math.Clamp(j.GatheringProvider,0,2)]);
+            y+=53;
+            Hint(c,y+18,"Fishing, timed nodes and rated collectables need GatherBuddy or manual gathering.");
+            y+=45;
+        }
         if(page!=3)
         {
             if (editable)
             {
-                if (page==4) Switch(c,y,"Use GatherBuddy for available ingredients",ref j.AutoGather);
+                if (page==4) Switch(c,y,"Gather missing ingredients on Start and Resume",ref j.AutoGather);
                 else Switch(c,y,"Retrieve verified whole stacks",ref j.AutoStorage);
             }
             else if (page==4) Hint(c,y+22,"Gathering "+(automaticOrder||j.AutoGather?"on":"off")+"   ·   "+j.Last,Gold);
@@ -85,7 +98,8 @@ internal sealed partial class Feature
         else if (page==4)
         {
             var locations=catalog.Nodes.GetValueOrDefault(material)??[];
-            Hint(box,141,locations.FirstOrDefault()??"Check provider for fishing routes and additional nodes.");
+            Hint(box,141,HasNative(material)?$"Built-in route available   ·   {catalog.NativeSites[material][0].Area}":
+                locations.FirstOrDefault()??"Check GatherBuddy or gather this material manually.");
             Hint(box,184,locations.ElementAtOrDefault(1)??"Inventory targets include held and reserved items.");
         }
         else
@@ -219,16 +233,18 @@ internal sealed partial class Feature
         c.Cursor(0,y);
         var order=j.Orders.FirstOrDefault();
         var route=ProductionRoute.For(j,automaticOrder);
-        bool gathering=route.Gather && (plan.Needs.Values.Any(x=>x.Short>0 && GatherRoute(x.Route))
-            || order!=null && catalog.All.GetValueOrDefault(order.Recipe)?.Gathered==true);
+        var item=order==null?null:catalog.All.GetValueOrDefault(order.Recipe);
+        bool gathering=route.Gather && plan.Needs.Values.Any(x=>x.Short>0 && GatherRoute(x.Route)) || item?.Gathered==true;
+        bool fallback=gathering && (j.GatheringProvider==2 || j.GatheringProvider==0 &&
+            (item is { Gathered:true } && !HasNative(item.Item) || plan.Needs.Values.Any(x=>x.Short>0 && GatherRoute(x.Route) && !HasNative(x.Item))));
         var peers=new (string Id,bool Need,string Description)[]
         {
             ("SentinelHub",false,"Readiness checks and gear repair while Workshop releases control."),
             ("SentinelInventory",false,"Last observed storage locations. Actual transfers require open containers."),
-            ("SentinelExchange",order?.Farm!=null || j.BuyMaterials && plan.Needs.Values.Any(x=>x.Route==Route.Exchange),"Shopping, reward costs and collectable turn-ins."),
-            ("GatherBuddyReborn",gathering,route.Gather?"Gathering enabled. Check saved gearsets and Use vnavmesh in GatherBuddy.":"Gathering off. Choose Gather + craft or enable it on Gathering."),
-            ("Lifestream",route.Inn && order!=null && !AtInn,route.Inn?"Inn travel enabled on the current world.":"Inn travel off. Choose Gather + craft or enable it in Settings."),
-            ("vnavmesh",gathering || j.AutoHunt && j.Approach,"Automatic gathering movement and local monster approaches."),
+            ("SentinelExchange",deliveryEnabled || order?.Farm!=null || j.BuyMaterials && plan.Needs.Values.Any(x=>x.Route==Route.Exchange),"Scrip shopping and collectable turn-ins. Automatic trips need Exchange 0.1.0.1 or later."),
+            ("GatherBuddyReborn",fallback,j.GatheringProvider==1?"Built-in only. GatherBuddy will not start.":"Optional for ordinary nodes. Handles fishing, timed nodes and gathered collectables."),
+            ("Lifestream",deliveryEnabled || gathering || route.Inn && order!=null && !AtInn,"Travel to gathering areas, inn rooms and Revenant’s Toll. Teleport fees apply."),
+            ("vnavmesh",deliveryEnabled || gathering || j.AutoHunt && j.Approach,"Gathering, local monster approaches and travel to the appraiser and scrip vendor."),
             ("SentinelAtlas",false,"Find an ingredient or explore a territory."),
             ("Artisan",false,"Separate crafting provider. Disable before automatic crafting.")
         };
@@ -264,7 +280,7 @@ internal sealed partial class Feature
         var key=(uint)gear+8;
         int g=j.Gearsets.GetValueOrDefault(key);
         if (Number(t,181,"Gearset · 0 manual",ref g,0,100)) j.Gearsets[key]=g;
-        Hint(c,875,"GatherBuddy uses its own gathering gearsets. Hub repair thresholds take priority.",Silver);
+        Hint(c,875,"Built-in gathering can find saved MIN and BTN sets. Hub repair thresholds take priority.",Silver);
         End(c,908);
     }
 }

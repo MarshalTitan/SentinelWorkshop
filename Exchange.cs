@@ -20,6 +20,7 @@ public sealed class FarmProfile
     public uint Recipe, Currency, Shop;
     public int Batch = 5, Free = 5, Tier, Inn, Threshold = 90, Cycles = 1, MaxEarned, Minutes, MaxItems;
     public bool StopAtCap = true, StopWhenPurchased;
+    public bool AutoDeliver, AutoSpend;
     internal bool Done(Order o, DateTimeOffset now, bool atCap, bool bought) =>
         (StopAtCap && atCap) || (StopWhenPurchased && bought) || (Cycles > 0 && o.Cycles >= Cycles) ||
         (MaxEarned > 0 && o.Earned >= MaxEarned) || (MaxItems > 0 && o.Sent >= MaxItems) ||
@@ -39,6 +40,7 @@ public sealed class Wish
     public uint Item, Shop, Currency, Territory;
     public int Cost, Yield = 1, Quantity = 1, Spent, Purchased, Reserve, Limit;
     public bool Enabled, Partial, Maintain, SkipOwned = true;
+    public bool AutoBuy;
     public Trigger When;
     public int Remaining(int held) => Math.Max(0,Quantity-(Maintain?held:Purchased));
     public int Next(int held, int balance, int missing = int.MaxValue, bool? owned = null)
@@ -51,17 +53,21 @@ public sealed class Wish
         return Partial || units*Yield == qty ? units*Yield : 0;
     }
 }
-public sealed record Ticket(Guid Id, Guid Wish, Guid Order, uint Item, uint Currency, int Quantity, int Limit, bool TurnIn, uint Shop=0);
+public sealed record Ticket(Guid Id, Guid Wish, Guid Order, uint Item, uint Currency, int Quantity, int Limit, bool TurnIn, uint Shop=0,
+    uint Npc=0,int ExpectedHeld=0,int MinRating=0,int Reserve=0);
 internal sealed record Offer(uint Item, string Name, uint Shop, string Vendor, uint Currency, int Cost, int Yield,
-    int Held, bool? Owned, int? Balance, int? Cap, uint Territory, int Low=0, int Mid=0, int High=0, int First=0, int Second=0, int Third=0);
+    int Held, bool? Owned, int? Balance, int? Cap, uint Territory, int Low=0, int Mid=0, int High=0, int First=0, int Second=0, int Third=0,bool AutoBuy=false);
 internal sealed record Reply(string Status, string Message, Guid Id, int? Balance, int? Cap, int Quantity, int Spent,
-    int Earned, Offer[]? Rows, int Total, bool Review, uint Item=0, uint Currency=0, bool TurnIn=false, uint Shop=0, bool Workshop=false);
+    int Earned, Offer[]? Rows, int Total, bool Review, uint Item=0, uint Currency=0, bool TurnIn=false, uint Shop=0, bool Workshop=false,
+    uint Npc=0,int ExpectedHeld=0,int MinRating=0,int Reserve=0,int Limit=0);
 internal static class Reconcile
 {
     public static bool Apply(Journal j, Reply r, Session? s)
     {
         if (j.Pending is not { } ticket || ticket.Id != r.Id || !r.Workshop || ticket.Item!=r.Item || ticket.Currency!=r.Currency || ticket.TurnIn!=r.TurnIn || ticket.Shop!=r.Shop || r.Review || r.Status != "Completed" || r.Quantity <= 0 || r.Quantity != ticket.Quantity) return false;
         var order = j.Orders.Find(x => x.Id == ticket.Order);
+        if (ticket.Npc!=0 && (order==null || r.Npc!=ticket.Npc || r.ExpectedHeld!=ticket.ExpectedHeld ||
+            r.MinRating!=ticket.MinRating || r.Limit!=ticket.Limit || r.Reserve!=ticket.Reserve)) return false;
         if (ticket.TurnIn)
         {
             if (order == null || order.Done < 1 || order.Sent >= order.Cycles*(long)order.Quantity+order.Done || r.Quantity != 1 || r.Earned <= 0 || r.Spent != 0) return false;
@@ -154,11 +160,12 @@ internal sealed partial class Feature
         }
         marketMessage = result.Status+" · "+Clean(result.Message ?? "",144);
         if (result.Status is "Accepted" or "Traveling" or "Interacting" or "Purchasing" or "TurningIn")
-        { Status("Review in Exchange · " + marketMessage); return; }
+        { Status(ticket.Npc!=0?(ticket.TurnIn?"Turning in":"Buying")+" · "+catalog.Name(ticket.Item):"Review in Exchange · " + marketMessage); return; }
         if (Reconcile.Apply(j,result,session))
         {
             marketMessage = j.LastReceipt;
             dirty = true; progressAt = Environment.TickCount64;
+            if (ticket.Npc!=0) { deliveryNext=progressAt+600; deliveryBalanceAt=0; }
             capRisk = false;
             Status(marketMessage); Persist(); return;
         }
@@ -166,7 +173,7 @@ internal sealed partial class Feature
         { if (running) Stop("Check the outstanding receipt in Shopping Lists.", false); return; }
         if (result.Status is not ("Failed" or "Cancelled" or "CurrencyCapped" or "InsufficientCurrency" or "VendorUnavailable" or "InventoryFull")) return;
         j.Pending = null;
-        if (result.Status == "CurrencyCapped" && ticket.TurnIn) capRisk = true;
+        if (result.Status == "CurrencyCapped" && ticket.TurnIn) { capRisk = true; deliveryBalanceAt=0; }
         else if (running) Stop(marketMessage,false);
         Persist();
     }

@@ -1,19 +1,34 @@
 # Sentinel Workshop
 
+**Version 0.1.0.2** adds built-in gathering for ordinary field nodes, standalone gathering orders and supervised collectable deliveries at Revenant’s Toll.
+
 Use `/sworkshop` to open the production dashboard. Orders, templates, material rules, rotations, shopping lists, scrip profiles and session history are saved per character. The window uses SentinelCore's Obsidian and Modern 2 themes. The installer includes the shared assemblies, solver and license notices.
 
-**Supervise production.** Start from Dashboard or Gathering. Stop at any time with `/sworkshop stop`. A stop cancels Workshop's pending solver and provider jobs and releases control. Finish any already-started synthesis or confirmation yourself, then check inventory before resuming. Workshop never discards, sells or destroys items to recover bag space.
+**Supervise production.** Use `/sworkshop stop` to stop Workshop and release control. Workshop requests cancellation of its own pending jobs. An action already sent to the game may still complete. Check open prompts, inventory and any pending Exchange receipt before resuming. Workshop never discards, sells or destroys items to recover bag space.
 
 ## Gather and craft one order
 
-1. Save the gathering and crafting gearsets you need in the game. Check GatherBuddy Reborn's **Use vnavmesh** option. For a direct trip to the inn, turn off its optional return home when done. Set the preferred inn in Workshop Settings or leave **Any available** selected.
+1. Save the gathering and crafting gearsets you need in the game. Enable vnavmesh for movement and Lifestream for cross-zone gathering and inn travel. In **Settings**, choose an inn or leave **Any available** selected. Review the provider on **Gathering**.
 2. If Artisan is loaded, finish its tasks and choose **Unload Artisan** on Dashboard. This requests a temporary Dalamud override until game restart. Use **Plugins → Restore Artisan** after production to reload it sooner. If switching is unavailable, use the Dalamud installer. Workshop can gather and travel with idle Artisan loaded, then waits in the room until it is unloaded.
-3. Review **Ingredients** before starting. If you want to use HQ intermediates when normal stock runs out, choose **Normal first, then HQ**. This is the saved ingredient policy. Custom rotation overrides still apply. Non-stacking collectables may require multiple batches. Free space and resume at the bag reserve or use a configured scrip profile.
-4. Choose **Gather + craft** for the first order, including one already waiting on materials. This click authorizes gathering, local inn travel and crafting gearsets for this order only. It leaves your saved switches unchanged. Pause, Stop, reload and completion end this authorization. Select the button again to continue. **Start** and **Resume** use the saved settings for the queue.
+3. Review **Ingredients**. If you want to use HQ intermediates when normal stock runs out, choose **Normal first, then HQ**. This is the saved ingredient policy. Custom rotation overrides still apply.
+4. For a fixed-quantity collectable without a profile, **Gather + craft** defaults to **Until scrip cap**. This authorizes automatic hand-ins. Choose **Keep in bags** to retain the output. Review [collectable delivery and spending](#collectable-delivery-and-spending) before selecting a shopping list.
+5. Choose **Gather + craft** for the first order, including one already waiting on materials. This authorizes gathering, paid teleports, inn travel and crafting gearsets for this order only. Your saved automation switches stay unchanged. Pause, Stop, reload and completion end this run. Select the button again to continue. **Start** and **Resume** use saved permissions for regular crafting. Profiles with automatic turn-ins use their own delivery settings.
 
 The material source **Auto** selects a route. A regular start still needs gathering enabled on Gathering and travel and gearset permissions in Settings. Gather + craft respects manual sources, minimum quantities, protected materials, budgets and any separate permissions for storage, shopping and hunting. Unsupported ingredients remain on Materials with the reason for waiting.
 
-Workshop sends bag targets for supported shortages to GatherBuddy. It verifies the matching run result and the current inventory, recalculates the order, then requests Lifestream once all raw ingredients are present. It checks the inn independently and rechecks inventory after travel. A configured crafting gearset takes priority. Without an assignment, Gather + craft prefers the starting crafter's saved gearset, then a valid set for the required job. A stale assignment needs correction. The game must confirm the job before Raphael or a custom rotation can start.
+Workshop verifies inventory gains and recalculates shortages before requesting a Lifestream inn trip. If you hold 2,030 Fire Crystals and need 388 more, the bag target is 2,418. Once all raw materials are present, Workshop verifies the inn independently and checks inventory again after travel. A configured crafting gearset takes priority. Without an assignment, Gather + craft prefers the starting crafter's saved gearset, then a valid set for the required job. A stale assignment needs correction. The game must confirm the job before Raphael or a custom rotation can start.
+
+## Gather items without crafting
+
+Open **Gathering → Gather items**, search by name or exact item ID, choose a quantity and queue the item. On **Dashboard**, start the order. The quantity counts new items. Existing stock sets the starting point. If you reach the bag reserve, close the gathering window, free space and resume. Verified progress stays with the order even if you moved a stack. These orders do not request purchases, appraisals or inn travel. Use **Collectables** for rated items.
+
+| Gathering provider | How Workshop uses it |
+|---|---|
+| **Built-in first** | Looks for an eligible local or reachable Miner or Botanist route. Falls back to GatherBuddy Reborn when no built-in route can start and the provider is available. A failed or interrupted run stops for review. |
+| **Built-in only** | Uses ordinary, visible, stackable field items. Requires vnavmesh and an eligible job with a usable saved gearset. Cross-zone routes need Lifestream and an attuned aetheryte. Check tools, level, perception, teleport costs and the Gathering Log. |
+| **GatherBuddy only** | Uses GatherBuddy Reborn automation API v1. Configure gathering gearsets, **Use vnavmesh**, GP policy, routes and unlocks there. Disable **Home when done** for a direct handoff to Workshop's inn trip. |
+
+The built-in route checks live node IDs, the selected item and inventory changes. It can use Prospect or Triangulate, mount for longer approaches and fly where unlocked. It stops if it cannot verify the target, route or interaction. Land and pause other navigation before starting. Hidden, timed, ephemeral and collectable nodes, fishing and spearfishing need a supported GatherBuddy route. Fishing also requires GatherBuddy's fishing data opt-in, AutoHook and the appropriate bait or equipment. A listing in the item browser alone does not guarantee a usable route.
 
 ## First order
 
@@ -32,7 +47,7 @@ The planner expands live recipe rows, including shards, crystals and clusters. I
 | Route | Operation and limits |
 |---|---|
 | Storage | Sentinel Inventory supplies remembered locations. Open the appropriate saddlebag or select the retainer and open its inventory at a bell. Storage locates visible bells. The optional retrieval switch allows live whole-stack moves into empty bag slots. The source, destination and bag delta all have to match. Split oversized stacks manually. Equipment, armoury, crystals, modified gear and uncertain containers stay manual. |
-| Gathering and fishing | Enable GatherBuddy Reborn's automation API v1. Workshop checks item support and hands over an exclusive temporary target list with existing stock included. The provider controls gearsets, GP, gathering skills, timed windows, travel, flight and fishing. Its unlocks, list scheduling and capabilities determine coverage. Configure it before starting. Workshop credits actual inventory changes. |
+| Gathering and fishing | The selected provider handles supported shortages. GatherBuddy receives an exclusive temporary list of absolute bag targets excluding retainers. Its own settings control routes, gearsets, GP, gathering skills, timed windows, movement and fishing. Workshop verifies the matching completed run and rereads inventory. |
 | Monster farming | Select a mapped ingredient and monster, verify the location, enter a combat job and hostile PvE action IDs in priority order, then enable local combat. Travel to the mapped area first. Workshop checks nearby matching, targetable, unengaged combatants. Optional vnavmesh ground approaches stop on failure. The player handles cross-zone travel and complex rotations. |
 | Companion | Enable Gysahl Greens and optionally choose a stance. Workshop checks the companion timer and inventory, attempts a summon when permitted and waits for confirmation. Configure whether to continue alone. |
 | Vendor ingredients | Select Exchange on the material and authorize a matching shopping entry with the Order ingredient trigger, correct currency, quantity, spending limit and reserve. Enable approved material requests and set a total gil budget. |
@@ -42,13 +57,39 @@ The planner expands live recipe rows, including shards, crystals and clusters. I
 
 Providers are optional for planning and ordinary crafting. An enabled route may require its specific provider. Use **Plugins** to review dependencies. Atlas can open an ingredient search. Hub supports discovery, dashboard summaries, Quick Launch, settings and Profiles.
 
-## Collectables and shopping
+## Collectable delivery and spending
 
-Choose **Collectables**, select the craftable or gatherable item and choose a scrip profile. Fetch a matching appraisal in Exchange, select its shop and currency, check rating tiers, and set the batch, space and stopping limits. Gathering profiles count eligible additions after the baseline. GatherBuddy determines the gathering rotation. Below-tier results require review. Scrip profiles require Sentinel Exchange. Ordinary collectables can also be crafted without a profile.
+For a fixed-quantity collectable craft without a profile, review **Gather + craft turn-ins** on Dashboard before choosing **Gather + craft**. To change it later, pause production and resolve any pending Exchange transaction first.
 
-Create named lists in **Shopping lists** and search supported Exchange offers. Select each vendor and currency explicitly. Set each entry's quantity, reserve and total limit before enabling it. Fixed quantities count fulfilled purchases through later consumption. Maintain mode uses current holdings. Whole offer increments are required. Partial quantities need separate approval. Lists support threshold, cap avoidance, after-batch, affordability, end-of-run and material triggers.
+| Selection | What happens |
+|---|---|
+| **Until scrip cap** | The default. Workshop submits eligible copies at the end of a batch or when you reach the bag reserve. It waits before a payout could exceed the live cap. Automatic reward purchases stay off. |
+| **Keep in bags** | Retain the results. Each collectable occupies a slot. Free space and restart the order when you reach your reserve. You can craft this way without Exchange. |
+| **Spend · list** | Allows the selected list's approved automatic rewards for the matching scrip currency. If nothing qualifying can free enough room, Workshop waits at the cap. |
 
-Before each handoff, Workshop persists a unique request and releases its activity lease. Travel to the appropriate vendor or appraiser and approve the request in Exchange. Follow the displayed in-game instructions. Exchange checks expected payouts against the available currency room and verifies item and currency deltas. Only matching confirmed receipts update the counters. Gross earnings stay separate from purchases. A full or risky cap pauses submissions until an approved purchase can free space or the user intervenes. Production checks capacity between operations, submits early as needed and can return to an inn before the next craft.
+**Automatic turn-ins** need a compatible Sentinel Exchange, Lifestream and vnavmesh. Complete *Inscrutable Tastes*, attune to Revenant’s Toll in Mor Dhona, unlock the relevant shops and verify the appraisal. Use fixed quantities and collectability targets. Maintain-inventory and HQ requirements are incompatible with automatic delivery.
+
+Move unrelated copies of the same collectable out of your bags before starting. Keep the order's outstanding copies in your bags through pauses and restarts. Workshop checks the exact count and every rating, then travels to the verified Collectable Appraiser and submits one copy per receipt. A missing appraisal, mismatched count, low rating or unrecognized shop stops the order for review. Delivery keeps at least one free slot and reserves an additional slot when a spending list is selected, subject to the inventory limit.
+
+When there is too little room for the next payout, spend enough of that currency manually and close the shop. A running order checks the balance again and resumes once there is room. After the outstanding batch is verified, Workshop returns to gathering or the inn if more production is due.
+
+### Repeating and gathered collectables
+
+1. Open **Collectables** and choose a crafted or gathered item. Use **Scrip farm** for a repeatable craft. A gathered collectable opens the profile editor directly. All scrip profiles require Sentinel Exchange.
+2. Choose **Appraisers** and verify the currency, shop and rating tiers. Set the minimum rating, batch size and free-slot reserve. Gathered profiles count eligible additions after the initial inventory snapshot. GatherBuddy handles the gathering rotation. Check the selected gathering provider and permissions.
+3. Enable **Automatic turn-ins in Mor Dhona** for the supervised route. With this switch off, travel to the appropriate vendor or appraiser yourself and review requests in Exchange. Follow its instructions for any manual confirmation.
+4. Set limits for cycles, gross earnings, total turn-ins or elapsed minutes. Zero disables that limit. Zero cycles repeats until another condition or a manual stop. A profile can also stop when its list is complete. Save the profile, queue it in **Scrip farming** and start it on Dashboard.
+
+### Authorize automatic rewards
+
+**Automatic purchases can use scrips already in your wallet.** The minimum balance protects the amount you want to keep. The total spend limit applies to the entry across runs.
+
+1. Choose **Rewards** on Dashboard or **Choose rewards** in a profile. Select or create a named shopping list. The automatic filter shows supported Revenant’s Toll rewards. Check the vendor, item, currency, price and available room. Automatic purchases support eligible stackable, non-unique goods sold one item per unit for one scrip currency. Permanent unlocks, gil purchases and multi-currency trades stay outside this route.
+2. Set **Quantity**, **Minimum balance** and **Total spend limit**. Fixed quantity counts purchases even after consumption. **Maintain inventory quantity** uses current holdings. Requests are limited to 99 units. Enable **Allow partial purchases** to split a larger quantity or permit smaller affordable purchases.
+3. Enable **Authorize this shopping entry** and **Allow automatic scrip purchases**. Choose a trigger. **Avoid cap** acts before overflow. **Currency threshold** also acts at the configured percentage, 90% for a direct order. **Affordable**, **After batch** and **End of run** run at their respective delivery checks. The latter two may leave a cap pause for you to resolve.
+4. Select **Spend · list** on the order or choose **Spend scrips on approved rewards in this list** in the profile. Review the list after changing it. Workshop rechecks the live price, currency, stock and permitted quantity at the Scrip Exchange before submitting a request.
+
+Regular **Shopping lists** also support manually reviewed offers, whole offer increments, skipping owned unlocks and the **Order ingredient** trigger. Ingredient requests require separate material approval. Each handoff saves a unique request and releases Workshop's activity lease. Only matching confirmed item and currency changes update counters. Gross earnings remain separate from spending.
 
 After interruption, open **Shopping lists** and check the outstanding transaction. A status lookup reuses the same identifier. Review inventory and the Exchange ledger before clearing an unresolved request. Manual reconciliation disables the uncertain entry or removes the outstanding turn-in order. Recount before explicitly reauthorizing it. No request is replayed automatically on plugin load.
 
@@ -60,14 +101,17 @@ After interruption, open **Shopping lists** and check the outstanding transactio
 | `Sentinel.SentinelWorkshop.Lookup.v1` | A result item ID opens matching recipes and returns success. |
 | `Sentinel.SentinelWorkshop.Drops.v1` | A map ID returns JSON sightings with item ID, monster name ID, map, level and map coordinates. |
 | `Sentinel.SentinelWorkshop.RepairReserve.v1` | Returns the current Grade 8 Dark Matter reserve or zero when unavailable. |
-| `Sentinel.SentinelExchange.Order.v1` | String request and response for search, appraisal lookup, balance, buy, turn-in, status and cancellation. |
+| `Sentinel.SentinelWorkshop.ApproveExchange.v1` | Accepts JSON and returns a Boolean. Exchange checks the active order, ticket, counter and matching amounts before an automatic action. |
+| `Sentinel.SentinelExchange.Order.v1` | JSON request and response for search, appraisal lookup, balance, buy, turn-in, status and cancellation. The supervised route uses `deliveryInfo`, `deliver` and `restock`. |
 
 ## Development and validation
 
-Build on Windows x64 with current Dalamud API 15 developer files, .NET 10, Python and Rust 1.94.0. Run the same commands as the pinned release workflow.
+Build on Windows x64 with current Dalamud API 15 developer files, .NET 10, Python 3.12 and Rust 1.94.0. Run the same commands as the pinned release workflow.
 
 ```powershell
 python .github/package.py prepare
+rustup toolchain install 1.94.0 --profile minimal
+$env:RUSTUP_TOOLCHAIN = "1.94.0"
 python Crafting/build.py
 dotnet restore tests/Tests.csproj --locked-mode
 dotnet build tests/Tests.csproj -c Release --no-restore
@@ -75,9 +119,15 @@ dotnet run --project tests/Tests.csproj -c Release --no-build
 python .github/package.py check
 ```
 
-The suite exercises synthetic 100-weapon planning, multi-output reservations, protected materials, transfers, Dark Matter, companion and loot guards, rating and currency accounting, ticket recovery, real native Raphael solves and ImGui pages at multiple resolutions and scales. A simulated 200-pliers order tests 454 crafting steps, absolute gathering targets, incomplete stock, inn arrival and a bag-space break. Test fixtures live exclusively in the test assembly.
+The suite exercises synthetic 100-weapon planning, multi-output reservations, protected materials, transfers, Dark Matter, companion and loot guards, rating and currency accounting, ticket recovery, real native Raphael solves and ImGui pages at multiple resolutions and scales. A simulated 200-pliers order tests 454 crafting steps, absolute gathering targets, incomplete stock, inn arrival and a bag-space break. Other checks cover saved gathering orders, partial gains, node locations, slot verification, path ownership and the two Revenant’s Toll counters. Test fixtures live exclusively in the test assembly.
 
-Before using valuable materials, test a small live order. Check a stale retainer observation, both saddlebag tabs, one timed node, a single monster, companion stance and one inn craft. Verify a critical repair and automatic recheck. Exercise a low-value appraisal near the cap, cancellation, a restart with a pending request and a complete cycle with an authorized purchase. Check for frame-time changes with and without production active. These game-specific behaviors require live verification.
+### In-game verification before using valuable materials
+
+- Start with a small order. Test both a local and a cross-zone field node. Stop mid-run, free space, resume and confirm only verified gains count. Check one timed node with GatherBuddy.
+- Check a stale retainer observation, both saddlebag tabs, one monster, companion stance, an inn craft, a second synthesis and a crafting job change. Verify a critical repair and automatic recheck.
+- Test **Keep in bags**, a low-value appraisal near the cap, manual spending and resumption. Check a below-tier item, an extra copy and a missing appraisal. Confirm none is submitted without a verified match.
+- Test an approved low-cost reward, its reserve and spending limit, cancellation and a restart with a pending receipt. Confirm no duplicate purchase or submission and verify the return trip.
+- Verify Hub discovery, dashboard information, Quick Launch, settings and Profiles, then test independent use with Hub unavailable. Compare frame times with and without production active.
 
 ## Sources and notices
 

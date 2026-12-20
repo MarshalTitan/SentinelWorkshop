@@ -2,6 +2,9 @@ using SentinelWorkshop;
 using Newtonsoft.Json;
 
 int checks=0;
+TripTests.Run(); NodeLocationTests.Run(); GatherOrderTests.Run();
+NativeGatherTests.Run();
+DeliveryTests.Run();
 void Require(bool ok, string test)
 {
     if (!ok) throw new InvalidDataException("Production · "+test);

@@ -86,6 +86,9 @@ internal sealed partial class Feature : IDisposable
         index = Task.Run(() => Index.Make(data, cancel.Token));
         try
         {
+            var confirm=pi.GetIpcProvider<string,bool>("Sentinel.SentinelWorkshop.ApproveExchange.v1");
+            confirm.RegisterFunc(ApproveExchange);
+            detach+=confirm.UnregisterFunc;
             var reserve = pi.GetIpcProvider<int>("Sentinel.SentinelWorkshop.RepairReserve.v1");
             reserve.RegisterFunc(()=>Live && Book!=null?Math.Clamp(Book.DarkMatter,0,999):0);
             detach += reserve.UnregisterFunc;

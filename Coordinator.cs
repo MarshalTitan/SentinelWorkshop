@@ -100,7 +100,7 @@ internal sealed partial class Feature
         { Stop("Pause Leves and Scheduler, then confirm in Plugins."); return true; }
         foreach (var (name, check) in Checks)
         {
-            if (!Loaded(name) || name=="Lifestream" && (traveling || runId!=null)
+            if (!Loaded(name) || name=="Lifestream" && InTransit
                 || name=="GatherBuddyReborn" && runId!=null || name=="Artisan" && craft!=null) continue;
             try
             {
@@ -125,11 +125,11 @@ internal sealed partial class Feature
         if (j.Orders.Count==0) return "No pending orders";
         var o = j.Orders[0];
         var title = catalog.All.GetValueOrDefault(o.Recipe)?.Name ?? "Production";
-        var stage = j.Pending!=null?"Exchange":craft!=null?"Crafting":traveling?"Traveling":repairHold?"Repair":runId!=null?"Gathering":huntId!=0?"Hunting":"Production";
+        var stage = j.Pending!=null?"Exchange":craft!=null?"Crafting":ToAppraiser?"Travel to Exchange":waitingForScrips?"Scrip cap":traveling?"Traveling":repairHold?"Repair":NativeGathering?"Built-in gathering":runId!=null?"Gathering":huntId!=0?"Hunting":"Production";
         return $"{Clean(title,38)} · {o.Done}/{o.Quantity}\n{(running?"Running":"Paused")} · {stage} · {j.Orders.Count} orders";
     }
     private bool CanAutomate(Journal j) => !automaticOrder && j.Pending==null && craft==null &&
-        !traveling && runId==null && huntId==0 && moving==null && equipJob==0 && !repairHold &&
+        !InTransit && huntId==0 && moving==null && equipJob==0 && !repairHold &&
         j.Orders.FirstOrDefault() is {} o && catalog.All.GetValueOrDefault(o.Recipe) is {Gathered:false};
 
     private void Start(Journal j, bool automate=false)
@@ -141,8 +141,19 @@ internal sealed partial class Feature
         invalidate=true;
         RefreshProviders(Environment.TickCount64);
         if (Guarded.Any(Loaded) && !confirmedIdle) { Tell("Pause Leves and Scheduler, then confirm in Plugins."); settings.Page=12; return; }
-        if (automate) RememberCrafter();
-        automaticOrder=automate;
+        var first=j.Orders[0];
+        var farm=j.Farms.Find(x=>x.Id==first.Farm);
+        bool deliver=DeliveryPlan.Enabled(first,row,farm,automate);
+        if (!deliver && first.Delivering && !first.KeepCollectables)
+        { Tell("Resume the delivery with Gather + craft or select Keep in bags.");return; }
+        if (deliver && (!Loaded("SentinelExchange") || !Loaded("Lifestream") || !Loaded("vnavmesh")))
+        { Tell("Auto turn-ins need Exchange, Lifestream and vnavmesh. Select Keep in bags to craft alone.");return; }
+        if (deliver && (first.RequireHq || first.Maintain))
+        { Tell("Turn-ins need fixed quantities and collectability instead of HQ.");return; }
+        ResetDelivery();
+        deliveryEnabled=deliver;
+        automaticOrder=automate || deliver;
+        if (automaticOrder) RememberCrafter();
         engine.Stop();
         if (!running) BeginSession(j,j.Orders[0],row);
         running=true; progressAt=Environment.TickCount64; tickAt=0; alternate=false; blockedAt=0;
@@ -163,6 +174,10 @@ internal sealed partial class Feature
         stockMissingAt=transitionAt=settleUntil=0;
         completedRecipe=0;
         try { engine?.Stop(); } catch { }
+        try { if(runId!=null)CaptureOrdinary(); } catch { }
+        try { CancelNative(); } catch { }
+        try { CancelAppraiserTrip(); } catch { }
+        ResetDelivery();
         try { CancelGather(); } catch { }
         try { CancelHunt(); } catch { }
         try { if (traveling && Gate<bool>("Lifestream.IsBusy")) Do("Lifestream.Abort"); } catch { }
@@ -180,7 +195,7 @@ internal sealed partial class Feature
         if (session!=null) { session.Outcome=reason; session.End=Clock(); session=null; }
         j.Orders.Remove(o);
         lease.Release();
-        if (j.Orders.Count==0 || automaticOrder) Stop(reason);
+        if (j.Orders.Count==0 || automaticOrder || j.Farms.Any(f=>f.Id==j.Orders[0].Farm && f.AutoDeliver)) Stop(reason);
         else Status("Checking next order");
         Changed(); Persist();
     }
@@ -200,7 +215,7 @@ internal sealed partial class Feature
             }
             return false;
         }
-        if (!repairHold) { repairHold=true; progressAt=now; CancelGather(); CancelHunt(); }
+        if (!repairHold) { repairHold=true; progressAt=now; CancelGather(); CancelHunt(); CancelNative(); }
         lease.Release();
         if (readiness?.RepairEnabled!=true) Stop("Repair required. Enable Hub auto repairs or repair manually.");
         else if (!EnoughMatter(stock.Count(33916),j.DarkMatter,stock.Damaged)) Stop("Grade 8 Dark Matter reserve reached. Restock before restarting.");
@@ -215,7 +230,7 @@ internal sealed partial class Feature
         all=j.Orders.Count>1? Plan.Build(catalog,j,stock):plan;
         Refresh();
     }
-    private bool InTransit => traveling || runId!=null;
+    private bool InTransit => traveling || runId!=null || ToAppraiser || NativeGathering;
     private void WaitForZone(long now)
     {
         if (!running) return;
@@ -264,11 +279,22 @@ internal sealed partial class Feature
         if (session==null) BeginSession(j,order,formula);
         if (session!.Order!=order.Id) { Stop("Order changed. Review the queue."); return; }
         session.End=Clock();
-        if (craft==null && !traveling && now-progressAt>Math.Clamp(j.StallMinutes,1,240)*60000L) { Stop("No verified progress. Check the current source."); return; }
+        if (craft==null && !traveling && !ToAppraiser && !waitingForScrips && now-progressAt>Math.Clamp(j.StallMinutes,1,240)*60000L) { Stop("No verified progress. Check the current source."); return; }
         if (saveFailed) { Stop("Settings could not be saved."); return; }
         RefreshProviders(now);
         if (Blocked()) return;
         if (traveling) { CheckTravel(j,now); return; }
+        if (ToAppraiser)
+        {
+            if (!lease.IsHeld || !deliveryEnabled || condition[InCombat]) { Stop("Exchange travel interrupted.");return; }
+            CheckAppraiserTrip(now); return;
+        }
+        if (NativeGathering)
+        {
+            if (!lease.IsHeld || condition[InCombat] || condition[Crafting]) { Stop("Gathering interrupted.");return; }
+            if (CheckRepair(j,now))return;
+            CheckNative(j,now);return;
+        }
         if (craft!=null)
         {
             if (!lease.IsHeld || !AtInn || territory!=client.TerritoryType || craft.Recipe.Job!=player!.ClassJob.RowId)
@@ -295,7 +321,7 @@ internal sealed partial class Feature
             return;
         }
         completedRecipe=0;
-        if (condition[Crafting] || condition[PreparingToCraft] || condition[Performing] || condition[OccupiedInQuestEvent] && runId==null || condition[InCombat] && huntId==0)
+        if (condition[Crafting] || condition[PreparingToCraft] || condition[Performing] || condition[OccupiedInQuestEvent] && runId==null && !deliveryEnabled || condition[InCombat] && huntId==0)
         { Stop("A different activity requires control. Resolve it and restart."); return; }
         if (now>=blockedAt)
         {
@@ -306,20 +332,26 @@ internal sealed partial class Feature
         if (CheckRepair(j,now)) return;
         if (readiness?.Busy==true) { Status("Waiting for Hub · "+readiness.Status); return; }
         if (!lease.TryAcquire()) { Status("Waiting for "+SentinelActivityLease.CurrentOwner); return; }
-        if (plan.Error!="") { Stop(plan.Error); return; }
+        if (plan.Error!="" && !(deliveryEnabled && order.Delivering)) { Stop(plan.Error); return; }
         if (runId!=null) { CheckGather(j,now); return; }
         if (huntId>0) { CheckHunt(j,now); return; }
         var farm = j.Farms.Find(x=>x.Id==order.Farm);
+        if (formula.Gathered && !formula.Collectable && order.Farm==null) { GatherOrdinary(j,order,formula,now);return; }
         if (farm!=null && !Loaded("SentinelExchange")) { Stop("Scrip profiles need Sentinel Exchange. Regular crafting works independently.");return; }
         if (farm!=null && formula.Gathered && !CreditGathered(order,formula,farm)) return;
-        if (farm!=null && FarmStep(j,order,farm,formula,Clock())) return;
+        if (deliveryEnabled)
+        {
+            if (DeliveryStep(j,order,formula,farm,now)) return;
+        }
+        else if (farm!=null && FarmStep(j,order,farm,formula,Clock())) return;
         if (formula.Gathered && farm!=null)
         {
             if (condition[OccupiedInEvent] || condition[Occupied] || condition[Casting]) { Status("Close the current interaction.");return; }
-            int count=GatherQuantity(stock.Slots,j.Reserve,farm.Free,order.Quantity-order.Done);
+            int count=GatherQuantity(stock.Slots,j.Reserve,deliveryEnabled?DeliveryPlan.Reserve(j,order,farm):farm.Free,
+                deliveryEnabled?DeliveryPlan.Remaining(order,farm):order.Quantity-order.Done);
             if (count<1) { Stop("Collectable inventory reserve reached."); return; }
-            if (j.AutoGather && Gather([new Need(formula.Item){Short=count,Route=formula.Job==18?Route.Fishing:Route.Gather}],now)) return;
-            lease.Release(); Status($"Gather {formula.Name} at rating {farm.Tier} or higher, or enable a supported Gathering route.");return;
+            if ((j.AutoGather || automaticOrder) && Gather([new Need(formula.Item){Short=count,Route=formula.Job==18?Route.Fishing:Route.Gather}],now)) return;
+            lease.Release(); Status((j.AutoGather||automaticOrder) ? gatherHint : $"Gather {formula.Name} at rating {farm.Tier} or higher, or enable a Gathering route.");return;
         }
         if (Plan.Left(order,stock,formula)==0) { FinishOrder(j,order,"Order complete"); return; }
         if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0))) { Stop("Inventory reserve reached."); return; }
@@ -400,7 +432,8 @@ internal sealed partial class Feature
         if (completedAt==0)
         {
             var outcome = engine!.Tick(step.Recipe.Id,!step.Final,step.Final?order.Rotation:"",
-                step.Final && order.RequireHq,step.Final?order.Profile:0,step.Final?order.Target:0);
+                step.Final && order.RequireHq,step.Final?order.Profile:0,step.Final?order.Target:0,
+                step.Final && deliveryEnabled?deliveryTier:0);
             Status(step.Recipe.Name+" · "+engine.Status);
             if (outcome==CraftResult.Running) return;
             if (outcome!=CraftResult.Completed)

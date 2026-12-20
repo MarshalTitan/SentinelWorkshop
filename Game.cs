@@ -37,45 +37,110 @@ internal static class Index
             book.Add(new(recipe.RowId, item.RowId, name, 8 + recipe.CraftType.RowId, lv.ClassJobLevel, recipe.AmountResult,
                 item.AlwaysCollectable || item.IsCollectable && recipe.CollectableMetadata.RowId != 65535, recipe.CanHq, parts.ToArray()));
         }
-        try
+        AddGathering(data,book,token);
+        try { Feature.IndexNative(data,book,token); }
+        catch (Exception e) when (e is not OperationCanceledException) { book.NativeSites.Clear(); }
+        _ = DropTable.All;
+        return book;
+    }
+
+    internal static uint GatheringJob(uint type) => type switch
+    {
+        0 or 1 or 6 => 16,
+        2 or 3 or 5 => 17,
+        4 or 7 => 18,
+        _ => 0
+    };
+
+    private static void AddGathering(IDataManager data,Recipes book,CancellationToken token)
+    {
+        var items=data.GetExcelSheet<Item>();
+        void Source(uint id,uint job,int level,string? location=null)
         {
-            var gathering = data.GetExcelSheet<GatheringItem>();
-            var items = data.GetExcelSheet<Item>();
+            if (id is 0 or >=1000000) return;
+            if (!book.All.ContainsKey(0x80000000u|id))
+            {
+                if (items.GetRowOrDefault(id) is not {} item) return;
+                book.GatheringSource(id,item.Name.ExtractText(),job,level,item.AlwaysCollectable || item.IsCollectable);
+            }
+            if (location==null || !book.Names.ContainsKey(id)) return;
+            if (!book.Nodes.TryGetValue(id,out var places)) book.Nodes[id]=places=[];
+            if (!places.Contains(location)) places.Add(location);
+        }
+
+        // Separate optional sheets so a missing fishing or timing sheet cannot
+        // disable land gathering or the recipe browser after a game update.
+        static void Optional(System.Action load)
+        {
+            try { load(); }
+            catch (Exception e) when (e is not OperationCanceledException) { }
+        }
+        Optional(() =>
+        {
             foreach(var fish in data.GetExcelSheet<FishParameter>())
             {
                 token.ThrowIfCancellationRequested();
-                if(fish.Item.RowId>0 && items.GetRowOrDefault(fish.Item.RowId) is {IsCollectable:true} i)
-                    book.GatheringSource(i.RowId,i.Name.ExtractText(),18,0);
+                Source(fish.Item.RowId,18,fish.GatheringItemLevel.ValueNullable?.GatheringItemLevel??0);
             }
+        });
+        Optional(() =>
+        {
+            foreach (var fish in data.GetExcelSheet<SpearfishingItem>())
+            {
+                token.ThrowIfCancellationRequested();
+                var area=fish.TerritoryType.ValueNullable?.PlaceName.ValueNullable?.Name.ExtractText();
+                Source(fish.Item.RowId,18,fish.GatheringItemLevel.ValueNullable?.GatheringItemLevel??0,
+                    string.IsNullOrWhiteSpace(area) ? "Spearfishing" : $"Spearfishing · {area}");
+            }
+        });
+
+        // Special and hidden items can be linked through GatheringItemPoint
+        // instead of the base node's fixed list. Rows are keyed by gathering ID.
+        var links=new Dictionary<uint,List<uint>>();
+        Optional(() =>
+        {
+            foreach(var group in data.GetSubrowExcelSheet<GatheringItemPoint>())
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (var link in group)
+                {
+                    uint point=link.GatheringPoint.RowId;
+                    if (!links.TryGetValue(point,out var ids)) links[point]=ids=[];
+                    ids.Add(link.RowId);
+                }
+            }
+        });
+        Lumina.Excel.ExcelSheet<GatheringPointTransient>? times=null;
+        Optional(()=>times=data.GetExcelSheet<GatheringPointTransient>());
+        Optional(() =>
+        {
+            var gathering=data.GetExcelSheet<GatheringItem>();
             foreach (var point in data.GetExcelSheet<GatheringPoint>())
             {
                 token.ThrowIfCancellationRequested();
                 if (point.TerritoryType.RowId < 2 || point.GatheringPointBase.ValueNullable is not { } node) continue;
+                uint job=GatheringJob(node.GatheringType.RowId);
+                if (job is not (16 or 17)) continue; // Fish have their own item sheets.
                 var place = point.TerritoryType.ValueNullable?.PlaceName.ValueNullable?.Name.ExtractText();
-                if (string.IsNullOrEmpty(place)) continue;
-                string type = node.GatheringType.RowId switch { 0 or 1 => "MIN", 2 or 3 => "BTN", _ => "FSH" };
+                string type = job==16?"MIN":"BTN";
                 string timing = "";
-                if (data.GetExcelSheet<GatheringPointTransient>().GetRowOrDefault(point.RowId) is { } transient)
+                if (times?.GetRowOrDefault(point.RowId) is { } transient)
                 {
                     if (transient.GatheringRarePopTimeTable.RowId != 0) timing = " · Timed";
                     else if (transient.EphemeralEndTime is > 0 and < 2401)
                         timing = $" · {transient.EphemeralStartTime:D4}–{transient.EphemeralEndTime:D4} ET";
                 }
-                string text = $"{type} {node.GatheringLevel} · {place}{timing}";
-                foreach (var raw in node.Item)
+                string? text = string.IsNullOrWhiteSpace(place)?null:$"{type} {node.GatheringLevel} · {place}{timing}";
+                void Add(uint gatheringId)
                 {
-                    if (raw.RowId == 0 || gathering.GetRowOrDefault(raw.RowId) is not { } entry || entry.Item.RowId==0) continue;
-                    if (items.GetRowOrDefault(entry.Item.RowId) is { } gi && (gi.AlwaysCollectable || gi.IsCollectable))
-                        book.GatheringSource(gi.RowId,gi.Name.ExtractText(),type=="MIN"?16u:type=="BTN"?17u:18u,node.GatheringLevel);
-                    if (!book.Names.ContainsKey(entry.Item.RowId)) continue;
-                    if (!book.Nodes.TryGetValue(entry.Item.RowId, out var list)) book.Nodes[entry.Item.RowId] = list = [];
-                    if (!list.Contains(text)) list.Add(text);
+                    if (gatheringId==0 || gathering.GetRowOrDefault(gatheringId) is not {} entry) return;
+                    Source(entry.Item.RowId,job,entry.GatheringItemLevel.ValueNullable?.GatheringItemLevel??node.GatheringLevel,text);
                 }
+                foreach (var raw in node.Item) Add(raw.RowId);
+                if (links.TryGetValue(point.RowId,out var extras))
+                    foreach (uint id in extras) Add(id);
             }
-        }
-        catch (Exception e) when (e is not OperationCanceledException) { /* Node metadata is optional. */ }
-        _ = DropTable.All;
-        return book;
+        });
     }
 }
 
@@ -169,9 +234,9 @@ internal sealed partial class Feature
 
     // Settings use one-based gearset numbers. The game and the remembered slot are zero-based.
     internal static int SelectGearset(Journal j, uint job, bool automaticOrder,
-        (uint Job, int Slot) original, ReadOnlySpan<byte> jobs)
+        (uint Job, int Slot) original, ReadOnlySpan<byte> jobs,bool nativeGather=false)
     {
-        bool discover = DiscoverCrafter(job, automaticOrder);
+        bool discover = DiscoverCrafter(job, automaticOrder) || nativeGather && job is 16 or 17;
         if (job == 0 || (!discover && !j.AutoGear)) return -1;
         int number = j.Gearsets.GetValueOrDefault(job);
         if (number != 0)
@@ -194,7 +259,7 @@ internal sealed partial class Feature
             if (now > waitForGear) Stop("Gearset switch failed. Check the assigned gearset and restart.");
             return false;
         }
-        bool discover = DiscoverCrafter(job, automaticOrder);
+        bool discover = DiscoverCrafter(job, automaticOrder) || NativeGathering && job is 16 or 17;
         int assigned = j.Gearsets.GetValueOrDefault(job);
         if (!discover && (!j.AutoGear || assigned == 0))
         { Stop($"Equip {Job(job)} or enable and assign its gearset in Settings."); return false; }
@@ -204,7 +269,7 @@ internal sealed partial class Feature
         Span<byte> jobs = stackalloc byte[m->Entries.Length];
         for (int i = 0; i < jobs.Length; i++)
             jobs[i] = assigned == 0 || assigned == i+1 ? SavedGearJob(m,i) : (byte)0;
-        int id = SelectGearset(j, job, automaticOrder, originalCrafter, jobs);
+        int id = SelectGearset(j, job, automaticOrder, originalCrafter, jobs,NativeGathering);
         if (id < 0)
         {
             if (assigned != 0)
