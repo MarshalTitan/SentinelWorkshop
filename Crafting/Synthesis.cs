@@ -45,6 +45,24 @@ internal readonly record struct SynthesisFrame(
             (attempted != 0 || Quality == input.Initial) ? StepCheck.Ready : StepCheck.Changed;
     }
 
+    // The addon's numeric values can still describe the previous action when
+    // the visible counters advance. Use the counters as one coherent sample.
+    // Only a bound craft can get here. Never override an unexpected action,
+    // a conflicting recipe, a different CP cost or mismatched recipe limits.
+    internal SynthesisFrame ConfirmDisplay(CraftInput input, uint item, CraftStep[] steps, int attempted,
+        int step, int progress, int durability, int quality)
+    {
+        if (!Idle || Trial || attempted <= 0 || attempted >= steps.Length || Step > attempted + 1 ||
+            step != attempted + 1 || quality < input.Initial || quality > input.Quality)
+            return this;
+        var prior = attempted == 1 ? new CraftStep(0,0,input.Durability,input.Cp) : steps[attempted-2];
+        if (Progress != prior.Progress && Progress != progress ||
+            Durability != prior.Durability && Durability != durability)
+            return this;
+        var visible = this with {Step=step, Progress=progress, Durability=durability, Quality=quality};
+        return visible.Check(input,item,steps,attempted) == StepCheck.Ready ? visible : this;
+    }
+
     internal static bool Output(bool bound, int attempted, int steps, int before, int held, int yield) =>
         bound && steps > 0 && attempted == steps && yield > 0 && held - before == yield;
 }
@@ -146,12 +164,20 @@ internal sealed partial class CraftEngine
         if (attempted == forecast.Steps.Length) return Wait("Waiting for synthesis to finish.");
         var frame = ReadSynthesis(addon, agentId);
         var identity = frame.Identity;
-        switch (frame.Check(key,item,forecast.Steps,attempted))
+        var check = frame.Check(key,item,forecast.Steps,attempted);
+        if (synthesisWindow.HasValue && frame.Idle && check is StepCheck.Unconfirmed or StepCheck.Changed)
+        {
+            frame = frame.ConfirmDisplay(key,item,forecast.Steps,attempted,
+                Number(addon->StepNumber), Number(addon->CurrentProgress),
+                Number(addon->CurrentDurability), Number(addon->CurrentQuality));
+            check = frame.Check(key,item,forecast.Steps,attempted);
+        }
+        switch (check)
         {
             case StepCheck.Ready: break;
             case StepCheck.Trial: return Pause("Trial synthesis cannot run a production order.");
             case StepCheck.Unexpected: return Pause("Unexpected action. Finish this craft manually.");
-            case StepCheck.Unconfirmed: return Wait("Waiting for the game to confirm the step.");
+            case StepCheck.Unconfirmed: return Wait($"Waiting for step {attempted+1}. Game shows step {frame.Step}.");
             case StepCheck.Animation: return Wait("Waiting for the crafting animation.");
             case StepCheck.WrongCraft:
                 return Wait($"Recipe {rowId} expected. Event {identity.Event}/{identity.Result}, log {identity.Crafting}/{identity.Active}.");
@@ -159,18 +185,23 @@ internal sealed partial class CraftEngine
             case StepCheck.WrongLimits:
                 return Wait($"Checking limits · progress {frame.MaxProgress}, durability {frame.MaxDurability}, quality {frame.MaxQuality}.");
             case StepCheck.Changed:
-                return Wait($"Checking step {frame.Step} · progress {frame.Progress}, durability {frame.Durability}, CP {frame.Cp}, quality {frame.Quality}.");
+                var prior = attempted == 0 ? new CraftStep(0,0,key.Durability,key.Cp) : forecast.Steps[attempted-1];
+                return Wait($"Step {frame.Step} · progress {frame.Progress}/{prior.Progress}, durability {frame.Durability}/{prior.Durability}, CP {frame.Cp}/{prior.Cp}, quality {frame.Quality}.");
             default: return Pause("Unknown synthesis state.");
         }
         var action = JobActions(key.Job)[forecast.Steps[attempted].Id];
         var type = action.Id >= 100000 ? ActionType.CraftAction : ActionType.Action;
         var actions = ActionManager.Instance();
-        if (actions == null || actions->AnimationLock > 0 || actions->GetActionStatus(type,action.Id) != 0)
-            return Wait($"Waiting for {action.Name}.");
+        if (actions == null || actions->AnimationLock > 0) return Wait($"Waiting for {action.Name}.");
+        var status = actions->GetActionStatus(type,action.Id);
+        if (status != 0) return Wait($"Waiting for {action.Name} · game status {status}.");
         synthesisWindow ??= addon->Id;
-        if (!actions->UseAction(type,action.Id)) return Pause($"Could not confirm {action.Name}.");
+        // A request is neither a confirmed cast nor a reason to retry. Even
+        // on a false return, await the next verified step or exact item delta.
+        bool accepted = actions->UseAction(type,action.Id);
         attempted++;
         until = now+15000;
-        return Wait($"{action.Name} · {attempted}/{forecast.Steps.Length}");
+        return Wait(accepted ? $"{action.Name} · {attempted}/{forecast.Steps.Length}" :
+            $"Waiting for the game to confirm {action.Name}.");
     }
 }

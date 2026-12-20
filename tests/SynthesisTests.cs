@@ -51,6 +51,29 @@ internal static class SynthesisTests
         Check(Gate(f with {Quality=1})==StepCheck.Changed && Gate(f with {Cp=599})==StepCheck.Changed &&
               Gate(f with {Progress=1})==StepCheck.Changed && Gate(f with {Durability=30})==StepCheck.Changed,"changed starting state");
         Check(Gate(f with {Step=2})==StepCheck.Unexpected,"manual action before dispatch");
+        // Ingot regression. The first cast fills quality and spends CP, but
+        // leaves progress at zero. Never credit the item or repeat the opener.
+        Check(steps.Length==2 && steps[0]==new CraftStep(100283,0,30,350) &&
+            steps[1].Id==100001 && steps[1].Progress>=490,"Trained Eye then free Basic Synthesis");
+        var stale=f with {Cp=350};
+        SynthesisFrame Display(SynthesisFrame raw)=>raw.ConfirmDisplay(input,item,steps,1,2,0,30,2736);
+        Check(Gate(stale,1)==StepCheck.Unconfirmed && Gate(Display(stale),1)==StepCheck.Ready,
+            "visible step two confirms a stale opening snapshot");
+        Check(Gate(Display(stale with {Step=2}),1)==StepCheck.Ready,"delayed durability counter");
+        Check(Gate(stale.ConfirmDisplay(input,item,steps,1,1,0,30,2736),1)!=StepCheck.Ready &&
+            Gate(stale.ConfirmDisplay(input,item,steps,1,2,0,40,2736),1)!=StepCheck.Ready &&
+            Gate(stale.ConfirmDisplay(input,item,steps,1,2,0,30,-1),1)!=StepCheck.Ready,
+            "partial counters cannot trigger the finisher");
+        foreach (var blocked in new[]{stale with {Cp=349},stale with {Idle=false},stale with {Trial=true},
+            stale with {Step=3},stale with {Identity=default},stale with {Identity=ids with {Event=3623}},
+            stale with {MaxQuality=0},stale with {Progress=1},stale with {Durability=20}})
+            Check(Gate(Display(blocked),1)!=StepCheck.Ready,"visible counters cannot bypass the synthesis guards");
+        v[15].UInt=2;
+        v[7].UInt=30;
+        v[9].UInt=2736;
+        var capped=CraftEngine.FromAddon(&addon,ids,false,true,350);
+        Check(Gate(capped,1)==StepCheck.Ready && Gate(capped,2)==StepCheck.Unconfirmed &&
+            !SynthesisFrame.Output(true,1,2,450,451,1),"full quality permits one finisher, never early credit");
         for (int i=0;i<steps.Length;i++)
         {
             Check(Gate(f,i)==StepCheck.Ready && Gate(f,i+1)==StepCheck.Unconfirmed,"advance once per confirmed step");
@@ -60,6 +83,6 @@ internal static class SynthesisTests
         Check(SynthesisFrame.Output(true,n,n,450,451,1),"one verified ingot");
         Check(!SynthesisFrame.Output(false,n,n,450,451,1) && !SynthesisFrame.Output(true,n-1,n,450,451,1) &&
               !SynthesisFrame.Output(true,n,n,450,450,1) && !SynthesisFrame.Output(true,n,n,450,452,1),"reject unverified or ambiguous output");
-        Console.WriteLine($"PASS {count} synthesis checks including step one with no agent ID, Raphael and ingot output.");
+        Console.WriteLine($"PASS {count} synthesis checks including full quality after one cast, delayed counters and ingot output.");
     }
 }

@@ -37,7 +37,8 @@ fn run() -> Result<(), &'static str> {
     if start > full || target > full || settings.max_progress == 0 || settings.base_progress == 0
         || settings.max_durability == 0 || settings.job_level == 0 || !allowed.has(Action::BasicSynthesis)
     {return Err("invalid-stats");}
-    let actions = if args[10] == "0" {
+    let automatic = args[10] == "0";
+    let mut actions = if automatic {
         let mut input = settings;
         input.max_quality = target.saturating_sub(start);
         let options = SolverSettings { simulator_settings: input, allow_non_max_quality_solutions: true };
@@ -50,8 +51,23 @@ fn run() -> Result<(), &'static str> {
     let mut step = SimulationState::new(&settings);
     let mut trace = Vec::new();
     let mut seconds = 0u16;
-    for action in &actions {
-        step = step.use_action(*action, Condition::Normal, &settings).map_err(|_| "invalid-step")?;
+    // Raphael can tie a hybrid action with a pure synthesis at the quality cap.
+    // For automatic plans only, prefer a proven one-step finish, cheapest first.
+    // Keep the original suffix whenever progress needs more than one action.
+    while trace.len() < actions.len() {
+        if automatic && full > 0 && step.quality >= settings.max_quality {
+            for finish in [Action::BasicSynthesis, Action::CarefulSynthesis, Action::Groundwork] {
+                if let Ok(after) = step.use_action(finish, Condition::Normal, &settings) {
+                    if after.progress >= settings.max_progress {
+                        actions.truncate(trace.len());
+                        actions.push(finish);
+                        break;
+                    }
+                }
+            }
+        }
+        let action = actions[trace.len()];
+        step = step.use_action(action, Condition::Normal, &settings).map_err(|_| "invalid-step")?;
         seconds += u16::from(action.time_cost());
         trace.push(format!("{}:{}:{}:{}",action.action_id(),step.progress,step.durability,step.cp));
     }

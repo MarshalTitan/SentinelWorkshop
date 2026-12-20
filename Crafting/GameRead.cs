@@ -174,7 +174,9 @@ internal sealed partial class CraftEngine
             int nq = inv->GetInventoryItemCount(slot.ItemId,false,false,false);
             int hq = inv->GetInventoryItemCount(slot.ItemId,true,false,false);
             int want = DesiredHq(preference,slot.Amount,nq,hq);
-            if (want < 0) throw new InvalidOperationException("Check Ingredients and rotation overrides. Supply normal materials or allow HQ.");
+            if (want < 0 && preference == 0 && DesiredHq(CraftConfig.HqFirst,slot.Amount,nq,hq) >= 0)
+                throw new InvalidOperationException($"HQ {slot.Name} available. Select Use HQ first on Dashboard and check the rotation’s Materials setting.");
+            if (want < 0) throw new InvalidOperationException($"Insufficient ingredients for {slot.Name}. Check your bags.");
             if (slot.HQCount != want || slot.NQCount != slot.Amount - want)
             {
                 SelectOne(window, i, slot.HQCount < want);

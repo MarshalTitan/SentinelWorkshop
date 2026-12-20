@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.4</Version>
+    <Version>0.1.0.5</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
-    <Description>Prioritize HQ ingredients across recipe chains, aim for maximum collectability on scrip farms and optionally require full quality before crafting intermediates. Use /sworkshop for gathering, inn crafting and optional collectable delivery with Sentinel Exchange.</Description>
+    <Description>After Trained Eye fills quality, Workshop prefers a verified progress finisher and waits for the game to confirm each step. Use HQ first carries high-quality intermediates into the next recipe. Use /sworkshop to open the dashboard.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelWorkshop</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;workshop</Tags>

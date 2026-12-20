@@ -51,12 +51,44 @@ internal static class QualityTests
         cfg.RequireHqSubcrafts=false;
         Check(CraftGoal.For(strictFinal,ingot,cfg,0,0)==new CraftGoal(0,0,0,false),"final speed setting never lowers intermediate goal");
 
+        // One normal ingot is already in the bags. Make the missing two,
+        // verify both, then recalculate the parent from the updated stock.
+        var recipes=new Recipes();
+        recipes.Add(ingot.Recipe with {Parts=[new(1,1)]});
+        recipes.Add(collectable.Recipe with {Parts=[new(19947,3)]});
+        var journal=new Journal {Craft=cfg,Orders=[pliers]};
+        var stock=new Stock {Bags={[1]=2,[19947]=1}};
+        var plan=Plan.Build(recipes,journal,stock,true);
+        Check(plan.Error=="" && plan.Steps.Count==2 && plan.Steps[0].Crafts==2 &&
+            !plan.Steps[0].Final,"plan missing intermediates first");
+        for (int made=1;made<=2;made++)
+        {
+            stock.Bags[1]--;
+            stock.Bags[19947]++;
+            stock.Hq[19947]=made;
+            plan=Plan.Build(recipes,journal,stock,true);
+            Check(plan.Error=="" && plan.Steps[0].Final==(made==2) && pliers.Done==0,
+                "verified intermediate yields advance only the material plan");
+        }
+        var required=plan.Steps.Single().Recipe.Parts.Single();
+        int high=stock.Hq[required.Item];
+        Check(CraftEngine.DesiredHq(cfg.MaterialsFor(null),required.Count,stock.Count(required.Item)-high,high)==2,
+            "parent selects both HQ ingots and fills the remainder with normal");
+
         var input=new CraftInput(3626,9,68,5400,4900,600,100,490,2736,40,542,525,0,2736,0,
             "100001,100002,100003,100283,100323,100403","","ingot");
         CraftPrediction Solve(CraftInput x)=>SolverWorker.Run(AppContext.BaseDirectory,x,15,default);
         var strict=input with {Minimum=CraftEngine.Goal(sub.Profile,sub.Target,sub.RequireHq,true,false,2736,0).Minimum};
         var full=Solve(strict);
         Check(full.MeetsMinimum(strict) && full.Floor==2736 && full.Steps[^1].Progress>=490,"full-quality ingot completes");
+        var careful=Solve(strict with {BaseProgress=350,Allowed="100001,100203,100283,100323"});
+        Check(careful.Steps.Select(s=>s.Id).SequenceEqual([100283u,100203u]) &&
+            careful.Steps[^1].Progress>=490,"use Careful Synthesis when Basic cannot finish");
+        var multiple=Solve(strict with {BaseProgress=210,Allowed="100001,100283"});
+        Check(multiple.Steps.Select(s=>s.Id).SequenceEqual([100283u,100001u,100001u]) &&
+            multiple.Steps[1].Progress<490 && multiple.Steps[2].Progress>=490,"keep all necessary progress actions");
+        var chained=Solve(strict with {Initial=1368,Conditions="HQ ingots"});
+        Check(chained.Floor==2736 && chained.Steps[^1].Progress>=490,"HQ inputs still require complete progress");
         var low=input with {Cp=50,Allowed="100001,100002"};
         var plain=Solve(low);
         var mixed=Solve(low with {Initial=1368,Conditions="HQ inputs"});
