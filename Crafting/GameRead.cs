@@ -157,7 +157,7 @@ internal sealed partial class CraftEngine
             int nq = inv->GetInventoryItemCount(slot.ItemId,false,false,false);
             int hq = inv->GetInventoryItemCount(slot.ItemId,true,false,false);
             int want = DesiredHq(preference,slot.Amount,nq,hq);
-            if (want < 0) throw new InvalidOperationException("Not enough permitted ingredients. Check HQ material settings.");
+            if (want < 0) throw new InvalidOperationException("Check Ingredients and rotation overrides. Supply normal materials or allow HQ.");
             if (slot.HQCount != want || slot.NQCount != slot.Amount - want)
             {
                 SelectOne(window, i, slot.HQCount < want);

@@ -27,12 +27,82 @@ internal static class FarmGuard
     internal static int Increase(int now,int previous,int target) => Math.Max(0, Math.Min(now,target)-previous);
 }
 
+// GatherBuddy v1 takes absolute bag targets, not amounts to gather. Keep the
+// targets fixed while the planner recalculates shortages on inventory changes.
+internal sealed class GatherBatch
+{
+    private readonly Dictionary<uint,(int Previous,int Goal)> targets = [];
+
+    internal bool Prepare(Need[] list, Stock stock, Func<uint,bool> supported)
+    {
+        targets.Clear();
+        foreach (var n in list)
+        {
+            if (n.Item==0 || n.Short<=0 || !Feature.GatherRoute(n.Route) || !supported(n.Item)) continue;
+            int held=stock.Count(n.Item);
+            targets[n.Item]=(held,checked(held+n.Short));
+            if (targets.Count>=16) break;
+        }
+        return targets.Count>0;
+    }
+
+    internal string Request() => JsonConvert.SerializeObject(new
+    {
+        name="Workshop", exclusive=true, countRetainers=false,
+        items=targets.Select(x=>new{itemId=x.Key,quantity=x.Value.Goal})
+    });
+
+    internal bool Observe(Stock stock,out int gain)
+    {
+        gain=0;
+        bool met=targets.Count>0;
+        foreach (var (item,target) in targets)
+        {
+            int count=stock.Count(item);
+            if (count>target.Previous)
+            {
+                gain+=FarmGuard.Increase(count,target.Previous,target.Goal);
+                targets[item]=(count,target.Goal);
+            }
+            if (!FarmGuard.Complete(count,target.Goal)) met=false;
+        }
+        return met;
+    }
+
+    internal static string? StartError(JObject reply,out string? id)
+    {
+        id=null;
+        if ((bool?)reply["ok"]!=true)
+            return (string?)reply["error"] ?? "List refused. Check gathering gearsets and routes.";
+        if (string.IsNullOrWhiteSpace((string?)reply["runId"])) return "No run ID returned. Check active lists.";
+        id=(string?)reply["runId"];
+        if (reply["rejected"] is JArray rejected && rejected.Count>0)
+            return (string?)rejected[0]["reason"] ?? "A requested item was rejected.";
+        return (string?)reply["state"] is "running" or "completed" ? null : "Unexpected list state.";
+    }
+
+    // Stop has no run ID parameter. Never invoke it for another plugin's list.
+    internal static bool Owns(JObject status,string id) =>
+        (bool?)status["ok"]!=false && (bool?)status["active"]==true && (string?)status["runId"]==id;
+
+    internal static string? ResultError(JObject reply,string id)
+    {
+        if ((bool?)reply["ok"]!=true || (string?)reply["runId"]!=id)
+            return "Lost the run result. Check GatherBuddy and your inventory.";
+        if ((string?)reply["state"]=="completed") return null;
+        return "Stopped · "+((string?)reply["reason"] ?? "Check gathering gearsets and routes.");
+    }
+}
+
 internal sealed partial class Feature
 {
     private const uint Green = 4868;
     private string? runId;
-    private long gatherPoll;
-    private readonly Dictionary<uint,(int Previous,int Goal)> targets = [];
+    private long gatherPoll,gatherRetryAt;
+    private int gatherMisses;
+    private string gatherHint="";
+    private readonly GatherBatch gatherBatch=new();
+    internal static bool GatherRoute(Route route) => route is Route.Gather or Route.Fishing or Route.Auto;
     internal static int GatherQuantity(int free,int reserve,int profile,int wanted) =>
         Math.Max(0,Math.Min(free-Math.Max(reserve,profile),wanted));
     internal static int Credit(Order o,int held)
@@ -58,71 +128,99 @@ internal sealed partial class Feature
     }
     private bool Gather(Need[] list,long now)
     {
-        if (!Loaded("GatherBuddyReborn")) return false;
-        if (Gate<int>("GatherBuddyReborn.Automation.ApiVersion")!=1)
-        { Stop("GatherBuddy Reborn automation API v1 required."); return true; }
-        targets.Clear();
-        foreach (var n in list)
+        if (!list.Any(n=>n.Short>0 && GatherRoute(n.Route)))
+        { gatherHint="Check the selected source in Materials."; return false; }
+        if (!Loaded("GatherBuddyReborn"))
+        { gatherHint="GatherBuddy Reborn is unavailable."; return false; }
+        if (now<gatherRetryAt) return false;
+        gatherHint="";
+        try
         {
-            if (n.Route is not (Route.Gather or Route.Fishing or Route.Auto)) continue;
-            if (!Gate<bool,uint>("GatherBuddyReborn.AutoGather.CanGather",n.Item)) continue;
-            int held = stock.Count(n.Item);
-            targets[n.Item] = (held,checked(held+n.Short));
-            if (targets.Count>=16) break;
+            if (Gate<int>("GatherBuddyReborn.Automation.ApiVersion")!=1)
+            { Stop("GatherBuddy Reborn automation API v1 required."); return true; }
+            if (!gatherBatch.Prepare(list,stock,id=>Gate<bool,uint>("GatherBuddyReborn.AutoGather.CanGather",id)))
+            {
+                gatherRetryAt=now+5000;
+                gatherHint="No GatherBuddy route. Check Materials.";
+                return false;
+            }
+            var reply=JObject.Parse(Gate<string,string>("GatherBuddyReborn.AutoGather.StartList",gatherBatch.Request()));
+            if (GatherBatch.StartError(reply,out runId) is {} error)
+            { Stop("GatherBuddy · "+Clean(error,100)); return true; }
         }
-        if (targets.Count==0) return false;
-        var text=Gate<string,string>("GatherBuddyReborn.AutoGather.StartList",JsonConvert.SerializeObject(new
-        {
-            name="Workshop",exclusive=true,countRetainers=false,
-            items=targets.Select(x=>new{itemId=x.Key,quantity=x.Value.Goal})
-        }));
-        var reply = JObject.Parse(text);
-        if ((bool?)reply["ok"] != true || (string?)reply["runId"] is not { Length:>0 } run)
-        { Stop("GatherBuddy declined. Check gathering gearsets, GP, lists and route settings."); return true; }
-        runId=run; gatherPoll=now+750; Status("GatherBuddy · Acquiring materials");
+        catch (OverflowException) { Stop("Gathering target too large. Split the order."); return true; }
+        catch (Exception) { Stop("GatherBuddy start failed. Check API v1 and active lists before restarting."); return true; }
+        gatherMisses=0; gatherPoll=now+750; Status("GatherBuddy · Acquiring materials");
         return true;
     }
     private void CancelGather()
     {
+        gatherRetryAt=0;
         if (runId==null) return;
         var id=runId;
         runId=null;
         var current=JObject.Parse(Gate<string>("GatherBuddyReborn.AutoGather.GetRunStatus"));
-        if ((string?)current["runId"]==id && (bool?)current["active"]==true)
+        if (GatherBatch.Owns(current,id))
             Gate<bool>("GatherBuddyReborn.AutoGather.Stop");
     }
     private void CheckGather(Journal j,long now)
     {
-        if (now<gatherPoll) return;
+        if (now<gatherPoll || runId is not {} id) return;
         gatherPoll=now+1000;
-        var current=JObject.Parse(Gate<string>("GatherBuddyReborn.AutoGather.GetRunStatus"));
-        bool met=true;
-        foreach (var target in targets)
+        if (!Loaded("GatherBuddyReborn")) { Stop("GatherBuddy unloaded. Check your inventory before restarting."); return; }
+        string? activeStatus=null, error=null;
+        try
         {
-            int count=stock.Count(target.Key);
-            int gain=FarmGuard.Increase(count,target.Value.Previous,target.Value.Goal);
-            if (gain>0)
+            var current=JObject.Parse(Gate<string>("GatherBuddyReborn.AutoGather.GetRunStatus"));
+            // v1 omits ok on a successful status call.
+            if ((bool?)current["ok"]==false || current["active"]?.Type!=JTokenType.Boolean)
+                throw new InvalidDataException();
+            if ((bool?)current["active"]==true)
             {
-                targets[target.Key]=(count,target.Value.Goal);
-                session!.Gathered+=gain; progressAt=now; SaveSoon();
+                if (!GatherBatch.Owns(current,id))
+                { runId=null; Stop("GatherBuddy switched lists. Check the active run before restarting."); return; }
+                activeStatus=(string?)current["statusText"] ?? "Active";
             }
-            if (!FarmGuard.Complete(count,target.Value.Goal)) met=false;
+            else
+                error=GatherBatch.ResultError(JObject.Parse(Gate<string,string>("GatherBuddyReborn.AutoGather.GetResult",id)),id);
+            gatherMisses=0;
         }
+        catch (Exception)
+        {
+            if (++gatherMisses>=3) Stop("GatherBuddy status lost. Check the active list before restarting.");
+            else Status("Rechecking GatherBuddy status");
+            return;
+        }
+        if (activeStatus==null)
+        {
+            // The final inventory event can land between the normal stock and IPC polls.
+            if (ReadStock() is not {} fresh)
+            { dirty=true; Status("Rechecking bags after gathering."); return; }
+            runId=null;
+            stock=fresh; dirty=true;
+        }
+        bool met=gatherBatch.Observe(stock,out int gain);
+        if (gain>0) { session!.Gathered+=gain; progressAt=now; SaveSoon(); }
         var order=j.Orders[0];
         var farm=j.Farms.Find(f=>f.Id==order.Farm);
         if (!met && !stock.Space(Math.Max(j.Reserve,farm?.Free??0)))
         { Stop("Gathering stopped at the inventory reserve."); return; }
-        if ((bool?)current["active"]==true && (string?)current["runId"]==runId)
-        { Status("Gathering · "+Clean((string?)current["statusText"]??"Active",100)); return; }
-        runId=null;
+        if (activeStatus!=null)
+        {
+            Status(activeStatus.Contains("No Nav Mode",StringComparison.OrdinalIgnoreCase)
+                ? "GatherBuddy · Enable Use vnavmesh for automatic movement."
+                : "Gathering · "+Clean(activeStatus,100));
+            return;
+        }
         if (farm!=null && catalog.All[order.Recipe] is {Gathered:true} gathered)
         {
             if (!CreditGathered(order,gathered,farm)) return;
             if (met && order.Done<order.Quantity && stock.Rated(gathered.Item,farm.Tier)<stock.Count(gathered.Item))
             { Stop("Check collectability. Some results are below the requested rating."); return; }
         }
-        if (!met) Stop("Gathering ended with outstanding materials. Check bags and provider.");
-        else { dirty=true; Status("Gathering verified"); progressAt=now; }
+        if (error!=null) Stop("GatherBuddy · "+Clean(error,100));
+        else if (!met) Stop("Gathering ended with outstanding materials. Check bags and provider.");
+        else { Status("Gathering verified"); progressAt=now; }
     }
 
     private uint huntId,huntMap,huntName;

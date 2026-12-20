@@ -287,6 +287,21 @@ internal sealed partial class CraftEngine : IDisposable
         return Number(text);
     }
 
+    // RecipeNote can appear several frames after the inventory confirms the result.
+    internal unsafe void CloseCompletedLog(uint completedRecipe)
+    {
+        if (active || gui==null || !Inn() || client.TerritoryType!=zone || owner!=player.ContentId ||
+            gui.GetAddonByName("Synthesis").IsVisible || gui.GetAddonByName("SynthesisSimple").IsVisible ||
+            gui.GetAddonByName("SelectYesno").IsVisible) return;
+        var agent=AgentRecipeNote.Instance();
+        var book=RecipeNote.Instance();
+        if (agent==null || agent->ActiveCraftRecipeId!=0 || book==null || book->RecipeList==null ||
+            !book->IsRecipeListReady || book->RecipeList->SelectedRecipe==null ||
+            book->RecipeList->SelectedRecipe->RecipeId!=completedRecipe) return;
+        var log=gui.GetAddonByName<AddonRecipeNote>("RecipeNote");
+        if (log!=null && log->IsReady && log->IsVisible) log->Close(true);
+    }
+
     private unsafe CraftResult Advance(Recipe recipe, InventoryManager* inv, long now)
     {
         var addon = gui!.GetAddonByName<AddonSynthesis>("Synthesis");

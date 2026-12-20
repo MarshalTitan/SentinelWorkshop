@@ -112,5 +112,8 @@ Require(f.Summary().Length<=160 && f.Summary().Split('\n').Length==2,"Hub summar
 Require(Feature.SafeQuantity(2,2,2,4) && !Feature.SafeQuantity(2,2,2,2),"reserve rechecked against current storage");
 Require(!transfer.Verified(13,0,3,4) && !transfer.Verified(13,0,2,5),"wrong destination blocks stale handoff");
 Console.WriteLine($"PASS {checks} planning, inventory, repair, drops, shopping and scrip checks");
+GatherTests.Run();
+GearTests.Run();
+ProductionRouteTests.Run();
 CraftTests.Run();
 if (OperatingSystem.IsWindows() || args.Contains("--ui")) SurfaceTests.Run();

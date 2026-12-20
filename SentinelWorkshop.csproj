@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.0</Version>
+    <Version>0.1.0.1</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
-    <Description>Plan recursive orders, check material availability and manage crafting sessions. Use /sworkshop to open Sentinel Workshop. Works independently of Sentinel Hub.</Description>
+    <Description>Use Gather + craft in /sworkshop to gather missing materials with GatherBuddy Reborn, travel with Lifestream and equip saved crafting gearsets in a verified inn. Start and Resume still use your saved settings. Works independently of Sentinel Hub.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelWorkshop</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;workshop</Tags>

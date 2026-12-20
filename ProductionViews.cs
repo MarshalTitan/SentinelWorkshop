@@ -25,7 +25,7 @@ internal sealed partial class Feature
     {
         Heading(c,Pages[page].Label,page switch
         {
-            4 => "GatherBuddy Reborn handles timed nodes, fishing, job changes and GP.",
+            4 => "Use saved gathering settings or run one order with Gather + craft.",
             10 => "Open a saddlebag or select a retainer at a bell to verify contents.",
             _ => all.Error!=""?all.Error:"All orders   ·   Each held item is reserved only once."
         });
@@ -37,8 +37,10 @@ internal sealed partial class Feature
                 if (page==4) Switch(c,y,"Use GatherBuddy for available ingredients",ref j.AutoGather);
                 else Switch(c,y,"Retrieve verified whole stacks",ref j.AutoStorage);
             }
+            else if (page==4) Hint(c,y+22,"Gathering "+(automaticOrder||j.AutoGather?"on":"off")+"   ·   "+j.Last,Gold);
             else Hint(c,y+22,j.Last,Gold);
             y+=62;
+            if (page==4 && CanAutomate(j)) { AutoButton(c,j,y); y+=62; }
         }
         if(page==10)
         {
@@ -209,29 +211,43 @@ internal sealed partial class Feature
             Switch(c,y,"Leves and Scheduler are paused for this session",ref confirmedIdle);
             y+=63;
         }
+        if (!running && artisanUnloaded && requestedArtisan==null)
+        {
+            if (c.Button("restore-artisan","Restore Artisan",14,y,210,44,color:Mint)) ToggleArtisan(true);
+            y+=60;
+        }
         c.Cursor(0,y);
         var order=j.Orders.FirstOrDefault();
+        var route=ProductionRoute.For(j,automaticOrder);
+        bool gathering=route.Gather && (plan.Needs.Values.Any(x=>x.Short>0 && GatherRoute(x.Route))
+            || order!=null && catalog.All.GetValueOrDefault(order.Recipe)?.Gathered==true);
         var peers=new (string Id,bool Need,string Description)[]
         {
             ("SentinelHub",false,"Readiness checks and gear repair while Workshop releases control."),
             ("SentinelInventory",false,"Last observed storage locations. Actual transfers require open containers."),
             ("SentinelExchange",order?.Farm!=null || j.BuyMaterials && plan.Needs.Values.Any(x=>x.Route==Route.Exchange),"Shopping, reward costs and collectable turn-ins."),
-            ("GatherBuddyReborn",j.AutoGather && plan.Needs.Values.Any(x=>x.Short>0 && x.Route is Route.Gather or Route.Fishing),"Routes, timed windows, GP policy, fishing and node interaction."),
-            ("Lifestream",j.AutoInn && order!=null,"Travel to an inn on the current world."),
-            ("vnavmesh",j.AutoHunt && j.Approach,"Short ground approaches to nearby monsters."),
+            ("GatherBuddyReborn",gathering,route.Gather?"Gathering enabled. Check saved gearsets and Use vnavmesh in GatherBuddy.":"Gathering off. Choose Gather + craft or enable it on Gathering."),
+            ("Lifestream",route.Inn && order!=null && !AtInn,route.Inn?"Inn travel enabled on the current world.":"Inn travel off. Choose Gather + craft or enable it in Settings."),
+            ("vnavmesh",gathering || j.AutoHunt && j.Approach,"Automatic gathering movement and local monster approaches."),
             ("SentinelAtlas",false,"Find an ingredient or explore a territory."),
             ("Artisan",false,"Separate crafting provider. Disable before automatic crafting.")
         };
         foreach(var (id,required,hint) in peers)
         {
             bool on=Loaded(id);
+            if (id=="Artisan" && on)
+            {
+                SentinelStatusCard.Draw(id,id,"CRAFTING CONFLICT",SentinelCardTone.Warning,c.Scale,
+                    "Use Unload Artisan on Dashboard before Workshop crafts. Restore it here after production.");
+                continue;
+            }
             SentinelStatusCard.DrawPlugin(id,id.Replace("Sentinel","Sentinel "),on?"LOADED":providers.ContainsKey(id)?"INACTIVE":"MISSING",on,required,c.Scale,hint);
         }
         End(c,(ImGui.GetCursorScreenPos().Y-c.Origin.Y)/c.Scale+10);
     }
     private void Options(ObsidianCanvas c,Journal j)
     {
-        Heading(c,"Settings","Automation starts only from the dashboard. Use /sworkshop stop at any time.");
+        Heading(c,"Settings","Start and Resume use these settings. Use /sworkshop stop at any time.");
         if (!editable) {Hint(c,127,"Stop the order and resolve Exchange before changing settings.");End(c,199);return;}
         var t=Card(c,106,471,"Production safeguards",ObsidianIcon.Shield);
         Number(t,74,"Free slot reserve",ref j.Reserve,0,139);

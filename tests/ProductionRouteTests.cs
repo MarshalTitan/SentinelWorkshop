@@ -1,0 +1,83 @@
+namespace SentinelWorkshop;
+
+internal static class ProductionRouteTests
+{
+    internal static void Run()
+    {
+        int checks=0;
+        void Check(bool value,string label)
+        {
+            if (!value) throw new InvalidDataException("Production route · "+label);
+            ++checks;
+        }
+        // Recipe sheet ingredients. Simulate one remaining earth crystal as the fourth shortage.
+        var recipes=new Recipes();
+        recipes.Add(new(34072,30995,"Rarefied Molybdenum Pliers",9,70,1,true,false,
+            [new(19947,3),new(19945,1),new(8,6),new(11,5)]));
+        recipes.Add(new(3626,19947,"Molybdenum Ingot",9,68,1,false,true,
+            [new(19957,4),new(5116,1),new(8,5)]));
+        recipes.Add(new(3620,19943,"Oroshigane Ingot",9,63,1,false,true,
+            [new(19953,4),new(5111,1),new(8,4)]));
+        recipes.Add(new(3623,19945,"Tama-hagane Ingot",9,66,1,false,true,
+            [new(19955,4),new(19943,1),new(8,5)]));
+        var j=new Journal();
+        var o=new Order{Recipe=34072,Quantity=200};
+        j.Add(o);
+        var stock=new Stock{Slots=114,Condition=100,Bags={
+            [19947]=450,[19957]=600,[8]=2030,[19945]=148,[19955]=2,[19953]=208,[5111]=52,[11]=999}};
+        Plan Refresh()=>Plan.Build(recipes,j,stock,true);
+        Need[] Missing()=>Refresh().Needs.Values.Where(x=>x.Short>0).ToArray();
+        var plan=Refresh();
+        Check(plan.Error=="" && plan.Crafts==454 && plan.Needs.Count==10 && Missing().Length==4,"200 pliers and 254 intermediate crafts");
+        Check(plan.Needs[5116].Short==150 && plan.Needs[8].Short==388 && plan.Needs[19955].Short==206,"ore, crystal and sand shortfalls");
+        var saved=ProductionRoute.For(j,false);
+        var automatic=ProductionRoute.For(j,true);
+        Check(saved.Next(Missing(),false,true,false)==NextStage.Supply,"regular start with automatic routes off");
+        Check(automatic.Next(Missing(),false,true,true)==NextStage.Gather,"explicit gather while idle Artisan is installed");
+        Check(automatic.Next(Missing(),true,true,false)==NextStage.Gather,"source missing items even if already in the inn");
+        Check(!j.AutoGather && !j.AutoInn && !j.AutoGear && !j.BuyMaterials && !j.AutoHunt,"no persistent changes or extra permissions");
+        Check(automatic.Next([new(5116){Route=Route.Manual,Short=1}],false,true,false)==NextStage.Supply,"manual route preserved");
+        stock.Bags[5116]=150; stock.Bags[8]=2418; stock.Bags[19955]=208;
+        Check(automatic.Next(Missing(),false,true,false)==NextStage.Gather,"one missing crystal blocks travel");
+        stock.Bags[11]=1000;
+        Check(saved.Next(Missing(),false,true,false)==NextStage.EnterInn,"manual travel retained");
+        Check(automatic.Next(Missing(),false,false,false)==NextStage.NeedLifestream,"missing provider");
+        Check(automatic.Next(Missing(),false,true,true)==NextStage.Travel,"travel once stocked");
+        Check(!CraftEngine.VerifiedInn(1186,0) && !CraftEngine.VerifiedInn(177,0),"Solution Nine and invalid classifications rejected");
+        var trip=new InnTrip();
+        trip.Start(0,100);
+        Check(trip.Observe(110,false,false)==Arrival.Wait && trip.Observe(32000,true,true)==Arrival.Wait,"wait for travel to finish");
+        Check(trip.Observe(40000,false,false)==Arrival.Wait && trip.Observe(40500,false,true)==Arrival.Verified,"late room load");
+        trip.Start(1,50000);
+        Check(trip.Observe(60001,false,false)==Arrival.Retry && trip.Observe(200001,true,false)==Arrival.TimedOut,"bounded retry and timeout");
+        Check(automatic.Next(Missing(),true,false,true)==NextStage.WaitForArtisan,"no competing synthesis");
+        stock.Bags[5116]--;
+        Check(automatic.Next(Missing(),true,true,false)==NextStage.Gather,"recheck inventory on arrival");
+        stock.Bags[5116]++;
+
+        int actions=0, pauses=0;
+        while (o.Done<o.Quantity && actions<455)
+        {
+            var current=Refresh();
+            if (current.Error!="" || automatic.Next(Missing(),true,false,false)!=NextStage.PrepareCraft)
+                throw new InvalidDataException("Unexpected production interruption");
+            var step=current.Steps.First();
+            if (step.Final && !stock.Space(j.Reserve))
+            {
+                ++pauses;
+                Check(o.Done==110 && stock.Slots==4,"stop at reserve without discarding");
+                stock.Slots=114; // simulate the user freeing space before resuming
+            }
+            foreach (var ingredient in step.Recipe.Parts)
+                stock.Bags[ingredient.Item]-=ingredient.Count;
+            stock.Bags[step.Recipe.Item]=stock.Count(step.Recipe.Item)+step.Recipe.Yield;
+            if (step.Final) { ++o.Done; --stock.Slots; }
+            ++actions;
+        }
+        Check(actions==454 && o.Done==200 && pauses==1 && Refresh().Steps.Count==0 && stock.Bags.Values.All(x=>x>=0),"simulated full order, one space break");
+        Check(ProductionRoute.For(j,false)==saved,"no authority carried into the next order");
+        j.AutoInn=j.AutoGather=true;
+        Check(ProductionRoute.For(j,false)==automatic,"saved automatic routes still honored");
+        Console.WriteLine($"PASS {checks} gathering, inn and crafting handoff checks with {actions} simulated syntheses");
+    }
+}

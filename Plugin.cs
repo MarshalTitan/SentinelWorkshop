@@ -32,7 +32,7 @@ public sealed class Plugin : IDalamudPlugin
         IClientState client, IPlayerState player, IObjectTable objects, IGameInventory inventory, IDataManager data, ICondition condition, IGameGui gui, ITextureProvider textures)
     {
         var settings = pi.GetPluginConfig() as Settings ?? new();
-        feature = new(settings, () => pi.SavePluginConfig(settings), framework, client, player, objects, inventory, pi, data, condition, gui, textures);
+        feature = new(settings, () => pi.SavePluginConfig(settings), framework, client, player, objects, inventory, pi, data, condition, gui, textures, commands);
         try
         {
             host = new SentinelHost(pi, commands, "SentinelWorkshop", "Sentinel Workshop", "/sworkshop",
@@ -58,6 +58,7 @@ internal sealed partial class Feature : IDisposable
     private readonly ICondition? condition;
     private readonly IGameGui? gui;
     private readonly ITextureProvider? textures;
+    private readonly ICommandManager? commands;
     private readonly IDataManager? data;
     private Action? detach; internal Action? reveal;
     private ulong character;
@@ -71,12 +72,12 @@ internal sealed partial class Feature : IDisposable
     internal Feature(Settings options, Action persist, IFramework? framework = null, IClientState? client = null,
         IPlayerState? player = null, IObjectTable? objects = null, IGameInventory? inventory = null,
         IDalamudPluginInterface? pi = null, IDataManager? data = null, ICondition? condition = null,
-        IGameGui? gui = null, ITextureProvider? textures = null)
+        IGameGui? gui = null, ITextureProvider? textures = null, ICommandManager? commands = null)
     {
         settings = options; save = persist;
         this.framework = framework; this.client = client; this.player = player;
         this.objects = objects; this.inventory = inventory; this.data = data; this.condition = condition;
-        this.textures = textures; this.pi = pi; this.gui = gui;
+        this.textures = textures; this.pi = pi; this.gui = gui; this.commands = commands;
         if (client != null) client.Logout += Logout;
         if (framework != null) framework.Update += Update;
         if (inventory != null) inventory.InventoryChangedRaw += InventoryChanged;
@@ -128,6 +129,13 @@ internal sealed partial class Feature : IDisposable
         try
         {
             var id = Current;
+            // A zoning client can lose its local actor and player data briefly.
+            // Never issue actions on the cached character during that interval.
+            if (id==0 && running && InTransit && client?.IsLoggedIn==true && condition![ConditionFlag.LoggingOut]==false)
+            {
+                WaitForZone(ms);
+                return;
+            }
             if (id != character) SelectCharacter(id);
             if (index is { IsCompletedSuccessfully:true })
             { catalog = index.Result; index = null; dirty = true; results = null; }

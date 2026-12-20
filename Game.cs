@@ -8,6 +8,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using IType = FFXIVClientStructs.FFXIV.Client.Game.InventoryType;
 using Flags = FFXIVClientStructs.FFXIV.Client.Game.InventoryItem.ItemFlags;
+using GearsetFlag = FFXIVClientStructs.FFXIV.Client.UI.Misc.RaptureGearsetModule.GearsetFlag;
 
 namespace SentinelWorkshop;
 
@@ -96,6 +97,7 @@ internal sealed partial class Feature
     private ulong retainer;
     private Transfer? moving;
     private uint equipJob;
+    private (uint Job, int Slot) originalCrafter;
     private string ConditionText => stock.Condition < 0 ? "Unknown" : $"{stock.Condition}%";
     private bool AtInn => client != null && CraftEngine.VerifiedInn(client.TerritoryType,data?.GetExcelSheet<TerritoryType>().GetRowOrDefault(client.TerritoryType)?.TerritoryIntendedUse.RowId);
     private static readonly string[] Jobs = ["CRP","BSM","ARM","GSM","LTW","WVR","ALC","CUL","MIN","BTN","FSH"];
@@ -142,6 +144,44 @@ internal sealed partial class Feature
         }
         return s;
     }
+    internal static byte UsableGearJob(byte job, GearsetFlag flags) =>
+        (flags & (GearsetFlag.Exists | GearsetFlag.MainHandMissing)) == GearsetFlag.Exists ? job : (byte)0;
+
+    private static unsafe byte SavedGearJob(RaptureGearsetModule* module, int slot)
+    {
+        if (slot < 0 || slot >= module->Entries.Length || !module->IsValidGearset(slot)) return 0;
+        var entry = module->GetGearset(slot);
+        return entry == null ? (byte)0 : UsableGearJob(entry->ClassJob, entry->Flags);
+    }
+
+    private unsafe void RememberCrafter()
+    {
+        originalCrafter = default;
+        if (!Live || player!.ClassJob.RowId is not (>= 8 and <= 15)) return;
+        var module = RaptureGearsetModule.Instance();
+        if (module == null || module->CharacterContentId != character) return;
+        int slot = module->CurrentGearsetIndex;
+        uint job = player.ClassJob.RowId;
+        if (SavedGearJob(module, slot) == job) originalCrafter = (job, slot);
+    }
+
+    private static bool DiscoverCrafter(uint job, bool automaticOrder) => automaticOrder && job is >= 8 and <= 15;
+
+    // Settings use one-based gearset numbers. The game and the remembered slot are zero-based.
+    internal static int SelectGearset(Journal j, uint job, bool automaticOrder,
+        (uint Job, int Slot) original, ReadOnlySpan<byte> jobs)
+    {
+        bool discover = DiscoverCrafter(job, automaticOrder);
+        if (job == 0 || (!discover && !j.AutoGear)) return -1;
+        int number = j.Gearsets.GetValueOrDefault(job);
+        if (number != 0)
+            return number > 0 && number <= jobs.Length && jobs[number-1] == job ? number-1 : -1;
+        if (!discover) return -1;
+        if (original.Job == job && original.Slot >= 0 && original.Slot < jobs.Length && jobs[original.Slot] == job)
+            return original.Slot;
+        return jobs.IndexOf((byte)job);
+    }
+
     private unsafe bool Gear(Journal j, uint job, long now)
     {
         if (job == player!.ClassJob.RowId)
@@ -154,15 +194,30 @@ internal sealed partial class Feature
             if (now > waitForGear) Stop("Gearset switch failed. Check the assigned gearset and restart.");
             return false;
         }
-        int id = j.Gearsets.GetValueOrDefault(job)-1;
+        bool discover = DiscoverCrafter(job, automaticOrder);
+        int assigned = j.Gearsets.GetValueOrDefault(job);
+        if (!discover && (!j.AutoGear || assigned == 0))
+        { Stop($"Equip {Job(job)} or enable and assign its gearset in Settings."); return false; }
         var m = RaptureGearsetModule.Instance();
-        if (!j.AutoGear || m == null || m->CharacterContentId != character || id is < 0 or >= 100 || !m->IsValidGearset(id)
-            || m->GetGearset(id) == null || m->GetGearset(id)->ClassJob != job)
-        { Stop($"Equip {Job(job)} or assign its gearset in Settings."); return false; }
+        if (!Live || m == null || m->CharacterContentId != character)
+        { Stop($"Gearsets unavailable. Equip {Job(job)} and restart."); return false; }
+        Span<byte> jobs = stackalloc byte[m->Entries.Length];
+        for (int i = 0; i < jobs.Length; i++)
+            jobs[i] = assigned == 0 || assigned == i+1 ? SavedGearJob(m,i) : (byte)0;
+        int id = SelectGearset(j, job, automaticOrder, originalCrafter, jobs);
+        if (id < 0)
+        {
+            if (assigned != 0)
+                Stop($"Check {Job(job)} gearset #{assigned} and its main hand, or change the assignment in Settings.");
+            else
+                Stop($"Equip {Job(job)} or assign a valid {Job(job)} gearset in Settings.");
+            return false;
+        }
+        if (m->EquipGearset(id, 0) != 0)
+        { Stop($"Cannot equip {Job(job)} gearset #{id+1}. Check the set or equip it manually and restart."); return false; }
         equipJob = job;
         waitForGear = now + 6000;
-        m->EquipGearset(id, 0);
-        Status($"Equipping {Job(job)}");
+        Status($"Equipping {Job(job)} · Gearset #{id+1}");
         return false;
     }
 

@@ -17,11 +17,18 @@ internal sealed partial class Feature
     private bool running, repairHold, traveling, alternate, confirmedIdle;
     internal Plan all = new();
     private Plan plan = new();
-    private long progressAt, travelAt, blockedAt, probeAt;
+    private long progressAt, blockedAt, probeAt, transitionAt, stockMissingAt;
+    private bool automaticOrder;
+    private long artisanDeadline;
+    private bool? requestedArtisan;
+    private bool artisanUnloaded;
+    private readonly InnTrip trip = new();
     private Step? craft;
     private int before, beforeHq;
     private uint territory;
     private long completedAt, settleUntil;
+    private long closeLogAt;
+    private uint completedRecipe;
     private SentinelCore.Ipc.Production.Readiness? readiness;
     private Dictionary<string, bool> providers = [];
     private volatile bool invalidate;
@@ -41,20 +48,70 @@ internal sealed partial class Feature
         probeAt = ms+3000;
         providers.Clear();
         foreach (var i in pi.InstalledPlugins) providers[i.InternalName] = i.IsLoaded || Loaded(i.InternalName);
+        if (requestedArtisan is {} expected)
+        {
+            if (Loaded("Artisan")==expected)
+            {
+                artisanUnloaded=!expected;
+                requestedArtisan=null;
+                Tell(expected?"Artisan restored.":"Artisan unloaded for this game session.");
+            }
+            else if (ms>=artisanDeadline)
+            {
+                requestedArtisan=null;
+                Tell("Artisan did not change state. Check the Dalamud installer.");
+            }
+        }
+        if (Loaded("Artisan")) artisanUnloaded=false;
     }
-    private void OnPlugins(IActivePluginsChangedEventArgs _) { invalidate = true; confirmedIdle = false; }
+    // Explicit buttons only. Temporary overrides leave saved Dalamud collections alone.
+    private void ToggleArtisan(bool enable)
+    {
+        if (!Live || requestedArtisan!=null || InTransit || Unsafe || craft!=null || engine?.Busy==true ||
+            condition![Crafting] || condition[InCombat] || enable && (running || !artisanUnloaded))
+        { Tell("Finish the current activity before switching Artisan."); return; }
+        try
+        {
+            if (!enable && Gate<bool>("Artisan.IsBusy"))
+            { Tell("Finish Artisan's current task first."); return; }
+            string command=enable?"/xlenableplugintemp":"/xldisableplugintemp";
+            if (commands==null || !commands.Commands.ContainsKey(command) ||
+                !commands.ProcessCommand(command+" \"Artisan\""))
+            { Tell("Use the Dalamud installer to switch Artisan."); return; }
+            artisanDeadline=Environment.TickCount64+15000;
+            requestedArtisan=enable;
+            invalidate=true;
+        }
+        catch { Tell("Check Artisan in the Dalamud installer."); }
+    }
+    private void OnPlugins(IActivePluginsChangedEventArgs change)
+    {
+        invalidate = true;
+        if (!change.AffectedInternalNames.Any() || change.AffectedInternalNames.Any(n=>Guarded.Contains(n)))
+            confirmedIdle = false;
+    }
     private T Gate<T>(string name) => pi!.GetIpcSubscriber<T>(name).InvokeFunc();
     private T Gate<T,U>(string name,U input) => pi!.GetIpcSubscriber<U,T>(name).InvokeFunc(input);
     private void Do(string name) => pi!.GetIpcSubscriber<object>(name).InvokeAction();
     private bool Blocked()
     {
+        if (requestedArtisan!=null) { Status("Waiting for Dalamud to switch Artisan."); return true; }
         if (Guarded.Any(Loaded) && !confirmedIdle)
         { Stop("Pause Leves and Scheduler, then confirm in Plugins."); return true; }
         foreach (var (name, check) in Checks)
         {
             if (!Loaded(name) || name=="Lifestream" && (traveling || runId!=null)
                 || name=="GatherBuddyReborn" && runId!=null || name=="Artisan" && craft!=null) continue;
-            if (Gate<bool>(check)) { Stop(name+" is busy. Pause its automation first."); return true; }
+            try
+            {
+                if (Gate<bool>(check)) { Stop(name+" is busy. Pause its automation first."); return true; }
+            }
+            catch
+            {
+                Stop(name=="GatherBuddyReborn" ? "Update GatherBuddy Reborn. Automation API v1 is unavailable."
+                    : $"Cannot check {name}. Update it or disable it before restarting.");
+                return true;
+            }
         }
         return false;
     }
@@ -71,17 +128,24 @@ internal sealed partial class Feature
         var stage = j.Pending!=null?"Exchange":craft!=null?"Crafting":traveling?"Traveling":repairHold?"Repair":runId!=null?"Gathering":huntId!=0?"Hunting":"Production";
         return $"{Clean(title,38)} · {o.Done}/{o.Quantity}\n{(running?"Running":"Paused")} · {stage} · {j.Orders.Count} orders";
     }
-    private void Start(Journal j)
+    private bool CanAutomate(Journal j) => !automaticOrder && j.Pending==null && craft==null &&
+        !traveling && runId==null && huntId==0 && moving==null && equipJob==0 && !repairHold &&
+        j.Orders.FirstOrDefault() is {} o && catalog.All.GetValueOrDefault(o.Recipe) is {Gathered:false};
+
+    private void Start(Journal j, bool automate=false)
     {
-        if (!Live || running || j.Pending != null || j.Orders.Count==0 || index!=null || saveFailed || engine==null)
+        if (!Live || (running && !automate) || (automate && !CanAutomate(j)) || j.Pending != null || j.Orders.Count==0 || index!=null || saveFailed || engine==null)
         { Tell("Resolve pending receipts or unavailable data first."); return; }
+        if (requestedArtisan==true) { Tell("Wait for Artisan to reload first."); return; }
         if (!catalog.All.TryGetValue(j.Orders[0].Recipe, out var row)) { Tell("Missing recipe."); return; }
         invalidate=true;
         RefreshProviders(Environment.TickCount64);
         if (Guarded.Any(Loaded) && !confirmedIdle) { Tell("Pause Leves and Scheduler, then confirm in Plugins."); settings.Page=12; return; }
+        if (automate) RememberCrafter();
+        automaticOrder=automate;
         engine.Stop();
+        if (!running) BeginSession(j,j.Orders[0],row);
         running=true; progressAt=Environment.TickCount64; tickAt=0; alternate=false; blockedAt=0;
-        BeginSession(j,j.Orders[0],row);
         Status("Checking the production plan"); Changed(); Persist();
     }
     private void BeginSession(Journal j, Order o, Formula r)
@@ -95,7 +159,9 @@ internal sealed partial class Feature
     private void Stop(string text, bool cancelOrder = true)
     {
         var was=running;
-        running=false;
+        running=automaticOrder=false;
+        stockMissingAt=transitionAt=settleUntil=0;
+        completedRecipe=0;
         try { engine?.Stop(); } catch { }
         try { CancelGather(); } catch { }
         try { CancelHunt(); } catch { }
@@ -114,7 +180,7 @@ internal sealed partial class Feature
         if (session!=null) { session.Outcome=reason; session.End=Clock(); session=null; }
         j.Orders.Remove(o);
         lease.Release();
-        if (j.Orders.Count==0) Stop(reason);
+        if (j.Orders.Count==0 || automaticOrder) Stop(reason);
         else Status("Checking next order");
         Changed(); Persist();
     }
@@ -149,20 +215,36 @@ internal sealed partial class Feature
         all=j.Orders.Count>1? Plan.Build(catalog,j,stock):plan;
         Refresh();
     }
+    private bool InTransit => traveling || runId!=null;
+    private void WaitForZone(long now)
+    {
+        if (!running) return;
+        if (!InTransit || condition![LoggingOut]) { Stop("Transition interrupted the order. Check inventory."); return; }
+        if (transitionAt==0) transitionAt=now;
+        if (now-transitionAt>180000) Stop("Transition timed out.");
+        dirty=true;
+    }
     private void Tick(Journal j,long now)
     {
         if (Unsafe || objects?.LocalPlayer == null)
         {
-            if (running && !traveling && runId==null) Stop("Transition interrupted the order. Check inventory.");
-            else if (running && now-progressAt > 180000) Stop("Transition timed out.");
+            WaitForZone(now);
             return;
         }
+        transitionAt=0;
         if (!running) engine?.UpdatePreview();
         if (dirty || now>=inventoryAt || moving!=null || completedAt>0)
         {
             inventoryAt=now+(running?1100:5000);
             if (ReadStock() is not {} state)
-            { if (running) Stop("Inventory unavailable. Check bags and restart."); return; }
+            {
+                if (!running) return;
+                if (stockMissingAt==0) stockMissingAt=now;
+                if ((InTransit || equipJob!=0) && now-stockMissingAt<15000)
+                { dirty=true; Status("Waiting for equipment and inventory to load."); return; }
+                Stop("Inventory unavailable. Check bags and restart."); return;
+            }
+            stockMissingAt=0;
             bool changed=dirty || stock.Bags.Count!=state.Bags.Count || state.Bags.Any(p=>stock.Count(p.Key)!=p.Value);
             stock=state;
             if (changed || running) { preview=null; Recalculate(j); }
@@ -182,7 +264,7 @@ internal sealed partial class Feature
         if (session==null) BeginSession(j,order,formula);
         if (session!.Order!=order.Id) { Stop("Order changed. Review the queue."); return; }
         session.End=Clock();
-        if (craft==null && now-progressAt>Math.Clamp(j.StallMinutes,1,240)*60000L) { Stop("No verified progress. Check the current source."); return; }
+        if (craft==null && !traveling && now-progressAt>Math.Clamp(j.StallMinutes,1,240)*60000L) { Stop("No verified progress. Check the current source."); return; }
         if (saveFailed) { Stop("Settings could not be saved."); return; }
         RefreshProviders(now);
         if (Blocked()) return;
@@ -203,8 +285,17 @@ internal sealed partial class Feature
             Craft(j,order,craft,now); return;
         }
         if (moving is {} transfer) { VerifyMove(transfer,now); return; }
-        if (now<settleUntil && (condition[Crafting] || condition[Occupied])) return;
-        if (condition[Crafting] || condition[Performing] || condition[OccupiedInQuestEvent] || condition[InCombat] && huntId==0)
+        if (now<settleUntil && (condition[Crafting] || condition[PreparingToCraft] || condition[Occupied] || condition[OccupiedInQuestEvent]))
+        {
+            if (completedRecipe!=0 && lease.IsHeld && now>=closeLogAt && condition[PreparingToCraft] && !condition[ExecutingCraftingAction])
+            {
+                closeLogAt=now+900;
+                engine?.CloseCompletedLog(completedRecipe);
+            }
+            return;
+        }
+        completedRecipe=0;
+        if (condition[Crafting] || condition[PreparingToCraft] || condition[Performing] || condition[OccupiedInQuestEvent] && runId==null || condition[InCombat] && huntId==0)
         { Stop("A different activity requires control. Resolve it and restart."); return; }
         if (now>=blockedAt)
         {
@@ -241,9 +332,11 @@ internal sealed partial class Feature
         }
         if (condition[OccupiedSummoningBell] || Window("InventoryBuddy") || condition[OccupiedInEvent] || condition[Occupied] || condition[Casting])
         { Status("Finish the current interaction to continue."); return; }
+        var route=ProductionRoute.For(j,automaticOrder);
+        var next=route.Next(missing,AtInn,Loaded("Lifestream"),Loaded("Artisan"));
         if (missing.Length>0)
         {
-            if (j.AutoGather && Gather(missing,now)) return;
+            if (next==NextStage.Gather && Gather(missing,now)) return;
             if (j.BuyMaterials)
                 foreach (var n in missing.Where(x=>x.Route==Route.Exchange))
                 foreach (var w in j.Lists.SelectMany(l=>l.Items).Where(w=>w.Item==n.Item && w.When==Trigger.Material))
@@ -251,13 +344,23 @@ internal sealed partial class Feature
             if (j.AutoHunt && missing.FirstOrDefault(x=>x.Route==Route.Monster) is {} hunt)
             { BeginHunt(j,hunt,now); return; }
             lease.Release();
-            Status($"Waiting for {catalog.Name(missing[0].Item)} × {missing[0].Short}. See Materials."); return;
+            var n0=missing[0];
+            string why=next==NextStage.Gather ? gatherHint :
+                !route.Gather && missing.Any(n=>GatherRoute(n.Route)) ? "Gathering off. Choose Gather + craft." :
+                $"{n0.Route} source. Check Materials.";
+            Status($"{catalog.Name(n0.Item)} × {n0.Short} · {why}"); return;
         }
-        if (!AtInn)
+        switch (next)
         {
-            if (!j.AutoInn || !Loaded("Lifestream"))
-            { lease.Release(); Status("Enter an inn room. Public crafting is blocked."); return; }
-            Travel(farm?.Inn ?? j.Inn,now); return;
+            case NextStage.Travel: Travel(farm?.Inn ?? j.Inn,now); return;
+            case NextStage.EnterInn:
+                lease.Release(); Status("Inn travel off. Choose Gather + craft or enter an inn."); return;
+            case NextStage.NeedLifestream:
+                lease.Release(); Status("Load Lifestream for inn travel or enter an inn."); return;
+            case NextStage.WaitForArtisan:
+                lease.Release(); Status("Inn verified. Unload Artisan to let Workshop craft."); return;
+            case NextStage.PrepareCraft: break;
+            default: Stop("Recheck ingredient sources."); return;
         }
         if (plan.Steps.FirstOrDefault() is not {} step) { Stop("No craftable step."); return; }
         if (!Gear(j,step.Recipe.Job,now)) return;
@@ -271,17 +374,24 @@ internal sealed partial class Feature
     private void Travel(int inn,long now)
     {
         if (inn < 0 || inn>=InnNames.Length) { Stop("Check selected inn."); return; }
-        if (Gate<bool>("Lifestream.IsBusy")) { Stop("Lifestream is busy."); return; }
-        pi!.GetIpcSubscriber<int?,object>("Lifestream.EnqueueLocalInnShortcut").InvokeAction(inn==0?null:inn-1);
-        traveling=true; travelAt=now; Status("Traveling to inn · "+InnNames[inn]);
+        try
+        {
+            if (Gate<bool>("Lifestream.IsBusy")) { Stop("Lifestream is busy."); return; }
+            pi!.GetIpcSubscriber<int?,object>("Lifestream.EnqueueLocalInnShortcut").InvokeAction(inn==0?null:inn-1);
+            traveling=true; trip.Start(inn,now); Status("Traveling to inn · "+InnNames[inn]);
+        }
+        catch { Stop("Lifestream inn shortcut unavailable. Update Lifestream or enter an inn."); }
     }
     private void CheckTravel(Journal j,long now)
     {
-        if (now-travelAt>150000) { Stop("Inn unavailable. Enter manually and restart."); return; }
-        if (Gate<bool>("Lifestream.IsBusy") || now-travelAt<4000) return;
+        if (!Loaded("Lifestream") || !lease.IsHeld) { Stop("Lost inn travel control. Check Lifestream."); return; }
+        var arrival=trip.Observe(now,Gate<bool>("Lifestream.IsBusy"),AtInn);
+        if (arrival==Arrival.Wait) return;
+        if (arrival==Arrival.TimedOut) { Stop("Inn unavailable. Enter manually and restart."); return; }
         traveling=false;
-        if (AtInn) { dirty=true; progressAt=now; return; }
-        if (!alternate && j.AltInn>0 && j.AltInn!=j.Inn)
+        if (arrival==Arrival.Verified)
+        { dirty=true; progressAt=now; settleUntil=now+5500; Status("Inn verified. Rechecking materials and gear."); return; }
+        if (!alternate && j.AltInn>0 && j.AltInn!=trip.Destination)
         { alternate=true; Travel(j.AltInn,now); return; }
         Stop("Inn arrival unconfirmed. Enter an inn room manually.");
     }
@@ -309,6 +419,7 @@ internal sealed partial class Feature
         if (stock.Ratings.TryGetValue(step.Recipe.Item,out var tier))
         { session.Collectables++; session.Ratings[tier]=session.Ratings.GetValueOrDefault(tier)+1; }
         craft=null; completedAt=0; dirty=true; progressAt=now; settleUntil=now+5500;
+        completedRecipe=step.Recipe.Id; closeLogAt=now+700;
         if (!ok) Stop("The result did not meet the HQ requirement.");
         else Status("Verified "+step.Recipe.Name+" × "+made);
         Persist();

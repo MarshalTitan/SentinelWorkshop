@@ -116,6 +116,13 @@ internal sealed partial class Feature
     }
     private static void Hint(ObsidianCanvas c,float y,string label,uint color=Silver) =>
         c.Text(label,14,y,19,c.Width-28,color);
+    private void AutoButton(ObsidianCanvas c,Journal j,float y)
+    {
+        if (c.Button("one-order","Gather + craft",16,y,205,45,color:Mint,
+            hint:"This order only. Gather supported ingredients, travel to an inn and equip saved crafting gearsets. Manual sources and spending limits stay in effect."))
+            Start(j,true);
+        c.Text(c.Width<800?"One order   ·   Inn travel and gearsets":"This order only   ·   Gather, travel to an inn and equip crafting gear.",239,y+22,19,c.Width-254,Silver);
+    }
     private void Dashboard(ObsidianCanvas c,Journal j)
     {
         var o=j.Orders.FirstOrDefault();
@@ -137,17 +144,56 @@ internal sealed partial class Feature
             if (c.Button("history","Recent sessions",0,494,219,45,ObsidianIcon.History)) settings.Page=11;
             End(c,570);return;
         }
-        var active=Card(c,230,268,r.Name,ObsidianIcon.Gear);
+        RefreshProviders(Environment.TickCount64);
+        bool offer=CanAutomate(j);
+        bool artisan=!r.Gathered && (Loaded("Artisan") || requestedArtisan!=null);
+        bool full=r.Collectable && o.Farm==null && stock.Condition>=0 && Plan.Left(o,stock,r)>stock.Slots-j.Reserve;
+        bool ingredients=editable && !r.Gathered && plan.Steps.Any(x=>!x.Final);
+        float extra=(offer || automaticOrder?58:0)+(artisan?58:0)+(full?39:0)+(ingredients?53:0);
+        var active=Card(c,230,268+extra,r.Name,ObsidianIcon.Gear);
         int done=o.Maintain?o.Quantity-Plan.Left(o,stock,r):o.Done;
         Line(active,96,$"{Job(r.Job)}  ·  Lv. {r.Level}",$"{done:N0} / {o.Quantity:N0}");
         active.Meter(19,130,c.Width-38,Math.Clamp(done/(float)Math.Max(1,o.Quantity),0,1),Mint);
-        Hint(active,164,plan.Error!=""?plan.Error:j.Last,plan.Error!=""?Danger:running?Mint:Gold);
+        Hint(active,164,plan.Error!=""?plan.Error:j.Last,plan.Error!=""?Danger:running && lease.IsHeld?Mint:Gold);
+        float buttons=199;
+        if (ingredients)
+        {
+            Choice(active,buttons,"Ingredients",ref j.Craft.Ingredients,CraftEngine.Materials);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Normal first, then HQ allows HQ intermediates when normal stock runs out. Custom rotation overrides still apply.");
+            buttons+=53;
+        }
+        if (offer || automaticOrder)
+        {
+            if (offer) AutoButton(active,j,buttons);
+            else Hint(active,buttons+22,"Gather + craft   ·   Gathering, inn travel and crafting gearsets enabled for this order",Mint);
+            buttons+=58;
+        }
+        if (artisan)
+        {
+            if (requestedArtisan!=null) Hint(active,buttons+22,"Waiting for Dalamud to switch Artisan…",Gold);
+            else if (InTransit || craft!=null)
+                Hint(active,buttons+22,"Artisan loaded. Unload it before Workshop starts crafting.",Gold);
+            else
+            {
+                if (active.Button("unload","Unload Artisan",16,buttons,205,45,color:Gold,
+                    hint:"Temporarily disable idle Artisan until restart. Restore it from Plugins after production."))
+                    ToggleArtisan(false);
+                active.Text("Artisan blocks crafting. Unload until game restart.",239,buttons+22,19,c.Width-254,Gold);
+            }
+            buttons+=58;
+        }
+        if (full)
+        {
+            Hint(active,buttons+15,"Collectables need one slot each. This order will pause at your bag reserve.",Gold);
+            buttons+=39;
+        }
         float w=(c.Width-70)/3;
-        if (active.Button("run",running?"Pause":o.Began==null?"Start":"Resume",16,199,w,47,running?ObsidianIcon.Pause:ObsidianIcon.Play,Mint))
+        if (active.Button("run",running?"Pause":o.Began==null?"Start":"Resume",16,buttons,w,47,running?ObsidianIcon.Pause:ObsidianIcon.Play,offer?Ink:Mint,
+            running?"Pause this session.":"Run the queue using saved automation settings."))
         { if (running) Stop("Paused"); else Start(j); }
-        if (active.Button("plan","Materials",33+w,199,w,47)) settings.Page=3;
-        if (active.Button("stop","Stop",50+2*w,199,w,47,color:Danger)) Stop("Stopped");
-        var box=Card(c,514,453,"Production stages",ObsidianIcon.Layers);
+        if (active.Button("plan","Materials",33+w,buttons,w,47)) settings.Page=3;
+        if (active.Button("stop","Stop",50+2*w,buttons,w,47,color:Danger)) Stop("Stopped");
+        var box=Card(c,514+extra,453,"Production stages",ObsidianIcon.Layers);
         var s=session??j.History.FirstOrDefault(x=>x.Order==o.Id);
         int shortages=plan.Needs.Values.Count(x=>x.Short>0);
         Line(box,93,"Materials",$"{plan.Needs.Count-shortages} / {plan.Needs.Count} sourced",shortages>0?Gold:Mint);
@@ -162,7 +208,7 @@ internal sealed partial class Feature
         var list=j.Lists.Find(x=>x.Id==j.Farms.Find(p=>p.Id==o.Farm)?.List);
         var wishes=(list!=null?list.Items:j.Lists.SelectMany(x=>x.Items)).Where(w=>w.Enabled);
         Line(box,426,"Shopping · received · left",$"{wishes.Sum(x=>(long)x.Purchased):N0} · {wishes.Sum(x=>(long)x.Remaining(stock.Count(x.Item))):N0}",Mint);
-        End(c,986);
+        End(c,986+extra);
     }
     private bool Reorder<T>(ObsidianCanvas c,Journal j,float y,List<T> list,int i,float width)
     {

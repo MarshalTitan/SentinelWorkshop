@@ -2,14 +2,25 @@
 
 Use `/sworkshop` to open the production dashboard. Orders, templates, material rules, rotations, shopping lists, scrip profiles and session history are saved per character. The window uses SentinelCore's Obsidian and Modern 2 themes. The installer includes the shared assemblies, solver and license notices.
 
-**Supervise production.** Starting or resuming requires a dashboard click. Stop at any time with `/sworkshop stop`. A stop cancels Workshop's pending solver and provider jobs and releases control. Finish any already-started synthesis or confirmation yourself, then check inventory before resuming. Workshop never discards, sells or destroys items to recover bag space.
+**Supervise production.** Start from Dashboard or Gathering. Stop at any time with `/sworkshop stop`. A stop cancels Workshop's pending solver and provider jobs and releases control. Finish any already-started synthesis or confirmation yourself, then check inventory before resuming. Workshop never discards, sells or destroys items to recover bag space.
+
+## Gather and craft one order
+
+1. Save the gathering and crafting gearsets you need in the game. Check GatherBuddy Reborn's **Use vnavmesh** option. For a direct trip to the inn, turn off its optional return home when done. Set the preferred inn in Workshop Settings or leave **Any available** selected.
+2. If Artisan is loaded, finish its tasks and choose **Unload Artisan** on Dashboard. This requests a temporary Dalamud override until game restart. Use **Plugins → Restore Artisan** after production to reload it sooner. If switching is unavailable, use the Dalamud installer. Workshop can gather and travel with idle Artisan loaded, then waits in the room until it is unloaded.
+3. Review **Ingredients** before starting. If you want to use HQ intermediates when normal stock runs out, choose **Normal first, then HQ**. This is the saved ingredient policy. Custom rotation overrides still apply. Non-stacking collectables may require multiple batches. Free space and resume at the bag reserve or use a configured scrip profile.
+4. Choose **Gather + craft** for the first order, including one already waiting on materials. This click authorizes gathering, local inn travel and crafting gearsets for this order only. It leaves your saved switches unchanged. Pause, Stop, reload and completion end this authorization. Select the button again to continue. **Start** and **Resume** use the saved settings for the queue.
+
+The material source **Auto** selects a route. A regular start still needs gathering enabled on Gathering and travel and gearset permissions in Settings. Gather + craft respects manual sources, minimum quantities, protected materials, budgets and any separate permissions for storage, shopping and hunting. Unsupported ingredients remain on Materials with the reason for waiting.
+
+Workshop sends bag targets for supported shortages to GatherBuddy. It verifies the matching run result and the current inventory, recalculates the order, then requests Lifestream once all raw ingredients are present. It checks the inn independently and rechecks inventory after travel. A configured crafting gearset takes priority. Without an assignment, Gather + craft prefers the starting crafter's saved gearset, then a valid set for the required job. A stale assignment needs correction. The game must confirm the job before Raphael or a custom rotation can start.
 
 ## First order
 
 1. In **Settings**, set a free-slot reserve, repair threshold and Dark Matter reserve. Optional gearset numbers use the game's 1-based numbering. Equip each required job manually if automatic switching is off.
 2. Open **Recipe browser**. Select the recipe, choose quantity or target inventory, set quality requirements and preview the materials. Save a template for repeat orders. In **Orders**, drag handles or use the arrow controls to change priority.
 3. Check **Materials** for the combined reservations. Select individual ingredients to change methods, protect them, keep a minimum or choose alternate intermediate recipes. A protected ingredient stops the plan. Recheck the plan after changing an order. The dashboard runs the first order before taking the next one.
-4. For automatic crafting, disable Artisan and any other active crafting controller. Enter an inn room or enable Lifestream inn travel. Select **Start** on the dashboard and follow the current action. Missing ingredients and unverified transfers hold the order for review.
+4. Pause competing automation. Choose **Gather + craft** for one order or **Start** for the saved queue settings. Check the current action on Dashboard. Missing ingredients and unverified transfers hold the order for review.
 5. Use **History** for individual sessions and UTC day, week or month totals. Workshop retains the most recent 500 sessions per character. `/sworkshop overlay` shows or hides the compact, movable tracker.
 
 The planner expands live recipe rows, including shards, crystals and clusters. It rounds up each synthesis by its yield, carries intermediate surplus to later orders and allocates each available bag unit once. Inventory changes invalidate the active plan. Maintain-quantity orders include eligible stock currently in bags. Fixed-quantity orders credit confirmed production. Large, invalid or circular dependency trees stop with a visible explanation.
@@ -64,7 +75,7 @@ dotnet run --project tests/Tests.csproj -c Release --no-build
 python .github/package.py check
 ```
 
-The suite exercises synthetic 100-weapon planning, multi-output reservations, protected materials, transfers, Dark Matter, companion and loot guards, rating and currency accounting, ticket recovery, real native Raphael solves and ImGui pages at multiple resolutions and scales. Test fixtures live exclusively in the test assembly.
+The suite exercises synthetic 100-weapon planning, multi-output reservations, protected materials, transfers, Dark Matter, companion and loot guards, rating and currency accounting, ticket recovery, real native Raphael solves and ImGui pages at multiple resolutions and scales. A simulated 200-pliers order tests 454 crafting steps, absolute gathering targets, incomplete stock, inn arrival and a bag-space break. Test fixtures live exclusively in the test assembly.
 
 Before using valuable materials, test a small live order. Check a stale retainer observation, both saddlebag tabs, one timed node, a single monster, companion stance and one inn craft. Verify a critical repair and automatic recheck. Exercise a low-value appraisal near the cap, cancellation, a restart with a pending request and a complete cycle with an authorized purchase. Check for frame-time changes with and without production active. These game-specific behaviors require live verification.
 

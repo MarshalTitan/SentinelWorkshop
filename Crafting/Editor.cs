@@ -13,7 +13,7 @@ internal sealed partial class CraftEngine
 {
     private static readonly string[] Jobs = ["Any","CRP","BSM","ARM","GSM","LTW","WVR","ALC","CUL"];
     private static readonly string[] Stages = ["Either","Intermediate","Final"];
-    private static readonly string[] Materials = ["Normal quality only","Normal first, then HQ","HQ first, then normal"];
+    internal static readonly string[] Materials = ["Normal quality only","Normal first, then HQ","HQ first, then normal"];
     private static readonly string[] Overrides = ["Use global setting",..Materials];
     private static readonly JsonSerializerOptions Json = new(){ IncludeFields=true, MaxDepth=6 };
     private int focus;
