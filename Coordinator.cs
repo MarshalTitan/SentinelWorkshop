@@ -24,6 +24,7 @@ internal sealed partial class Feature
     private bool artisanUnloaded;
     private readonly InnTrip trip = new();
     private Step? craft;
+    private CraftGoal craftGoal;
     private int before, beforeHq;
     private uint territory;
     private long completedAt, settleUntil;
@@ -402,6 +403,7 @@ internal sealed partial class Feature
         if (step.Final && order.RequireHq && !step.Recipe.Hq) { Stop("Recipe cannot be HQ."); return; }
         var yield = step.Recipe.Collectable?step.Recipe.Yield:1;
         if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0),yield)) {Stop("Insufficient room for this synthesis.");return;}
+        craftGoal=CraftGoal.For(order,step,j.Craft,farm?.Tier??0,deliveryEnabled?deliveryTier:0);
         craft = step; before=stock.Count(step.Recipe.Item); beforeHq=stock.Hq.GetValueOrDefault(step.Recipe.Item);
         territory=client.TerritoryType; completedAt=0;
         Craft(j,order,step,now);
@@ -435,8 +437,7 @@ internal sealed partial class Feature
         if (completedAt==0)
         {
             var outcome = engine!.Tick(step.Recipe.Id,!step.Final,step.Final?order.Rotation:"",
-                step.Final && order.RequireHq,step.Final?order.Profile:0,step.Final?order.Target:0,
-                step.Final && deliveryEnabled?deliveryTier:0);
+                craftGoal.RequireHq,craftGoal.Profile,craftGoal.Target,craftGoal.MinRating);
             Status(step.Recipe.Name+" · "+engine.Status);
             if (outcome==CraftResult.Running) return;
             if (outcome!=CraftResult.Completed)
@@ -448,16 +449,16 @@ internal sealed partial class Feature
         if (made != step.Recipe.Yield)
         { if (now-completedAt>5000) Stop("Output unconfirmed. Reconcile inventory before restarting."); return; }
         int hq=Math.Clamp(stock.Hq.GetValueOrDefault(step.Recipe.Item)-beforeHq,0,made);
-        var ok = !step.Final || !order.RequireHq || hq==made;
+        var ok = craftGoal.Accepts(made,hq);
         session!.Crafts++; session.Items+=made; session.Hq+=hq;
-        if (!step.Final) session.Intermediate+=made;
+        if (!step.Final) { session.Intermediate+=made; session.IntermediateHq+=hq; }
         else if (ok) order.Done+=made;
         if (stock.Ratings.TryGetValue(step.Recipe.Item,out var tier))
         { session.Collectables++; session.Ratings[tier]=session.Ratings.GetValueOrDefault(tier)+1; }
         craft=null; completedAt=0; dirty=true; progressAt=now; settleUntil=now+12000;
         completedRecipe=step.Recipe.Id; closeLogAt=now+700;
-        if (!ok) Stop("The result did not meet the HQ requirement.");
-        else Status("Verified "+step.Recipe.Name+" × "+made);
+        if (!ok) Stop($"{step.Recipe.Name} did not meet the HQ requirement. Check your bags before resuming.");
+        else Status("Verified "+step.Recipe.Name+(hq==made?" HQ":"")+" × "+made);
         Persist();
     }
 }

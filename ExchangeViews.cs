@@ -175,13 +175,14 @@ internal sealed partial class Feature
         foreach(var profile in j.Farms)
         {
             var box=Card(c,y,309,profile.Name,ObsidianIcon.Calendar);
-            Line(box,89,catalog.All.GetValueOrDefault(profile.Recipe)?.Name??"Recipe unavailable",$"{profile.Batch} per batch");
+            var recipe=catalog.All.GetValueOrDefault(profile.Recipe);
+            Line(box,89,recipe?.Name??"Recipe unavailable",$"{profile.Batch} per batch");
             Line(box,132,ItemName(profile.Currency),$"Minimum rating {profile.Tier}",Gold);
             Line(box,175,profile.AutoDeliver?"Automatic turn-ins":"Manual review",profile.Cycles==0?"Continuous":$"{profile.Cycles} cycles",profile.Cycles==0?Gold:Silver);
             Line(box,218,j.Lists.Find(x=>x.Id==profile.List)?.Name??"No list",profile.AutoSpend?"Auto spending on":"Auto spending off",profile.AutoSpend?Gold:Silver);
             if(editable && box.Button($"farm{profile.Id}","Queue",15,247,128,42,color:Mint))
             {
-                j.Add(new(){Recipe=profile.Recipe,Quantity=profile.Batch,Profile=3,Target=profile.Tier,Farm=profile.Id});
+                j.Add(new(){Recipe=profile.Recipe,Quantity=profile.Batch,Profile=recipe?.Gathered==true?3:2,Target=profile.Tier,Farm=profile.Id});
                 Changed("Queued. Start on the dashboard.");
             }
             if(editable && !j.Orders.Any(x=>x.Farm==profile.Id) && box.Button("delete"+profile.Id,"Delete",box.Width-144,247,124,42,color:Danger))

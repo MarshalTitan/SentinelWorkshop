@@ -31,7 +31,7 @@ internal static class CraftTests
         Check(CraftEngine.Choose(cfg,123,8,60,70,1200,false,"manual")==other,"order override");
         Check(CraftEngine.Choose(cfg,100,9,60,70,1200,false,"")==null,"Raphael by default");
         Reject<InvalidOperationException>(()=>CraftEngine.Choose(cfg,123,8,60,70,1200,false,"removed"),"missing override");
-        Check(!cfg.AllowRaphaelFallback && cfg.Ingredients==0,"conservative defaults");
+        Check(!cfg.AllowRaphaelFallback && cfg.Ingredients==2 && !cfg.RequireHqSubcrafts,"HQ first with best achievable quality");
         var import = CraftEngine.Import(JsonSerializer.Serialize(exact,new JsonSerializerOptions{IncludeFields=true}));
         Check(!import.Auto && import.Ingredients==1 && import.Actions.SequenceEqual(exact.Actions),"safe import");
         Reject<InvalidDataException>(()=>CraftEngine.Import("""{"Name":"bad","Actions":[12345]}"""),"unrecognized action ID");

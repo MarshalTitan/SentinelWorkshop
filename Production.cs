@@ -33,7 +33,7 @@ public sealed record Session
     public Guid Order;
     public string Name = "";
     public DateTimeOffset At, End;
-    public int Crafts, Intermediate, Failed, Hq, Items, Gathered, Retrieved, Drops, Monsters, Collectables, Purchases;
+    public int Crafts, Intermediate, IntermediateHq, Failed, Hq, Items, Gathered, Retrieved, Drops, Monsters, Collectables, Purchases;
     public long Earned, Spent, Gil;
     public Dictionary<int, int> Ratings = [];
     public string Outcome = "Interrupted";
@@ -68,6 +68,25 @@ public sealed partial class Journal
 internal record Part(uint Item, int Count);
 internal record Formula(uint Id, uint Item, string Name, uint Job, int Level, int Yield, bool Collectable, bool Hq, Part[] Parts, bool Gathered=false);
 internal record Step(Formula Recipe, int Crafts, bool Final, Guid Order);
+internal readonly record struct CraftGoal(int Profile, int Target, int MinRating, bool RequireHq)
+{
+    // Resolve once for this synthesis. Final-item settings never lower the
+    // quality target for an ingredient or apply appraisal tiers to ingots.
+    internal static CraftGoal For(Order order, Step step, CraftConfig config, int farmTier, int appraisal)
+    {
+        if (!step.Final)
+            return new(0,0,0,config.RequireHqSubcrafts && step.Recipe.Hq && !step.Recipe.Collectable);
+        if (order.Farm != null && step.Recipe.Collectable)
+        {
+            // Previous farm orders used the minimum rating as the solve target.
+            int minimum=Math.Max(appraisal,Math.Max(farmTier,order.Target));
+            return new(2,0,minimum,false);
+        }
+        return new(order.Profile,order.Target,appraisal,order.RequireHq);
+    }
+
+    internal bool Accepts(int made,int high) => made>0 && (!RequireHq || high==made);
+}
 internal sealed class Need(uint id)
 {
     public uint Item => id;

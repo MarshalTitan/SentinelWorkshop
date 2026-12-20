@@ -1,6 +1,6 @@
 # Sentinel Workshop
 
-**Version 0.1.0.2** adds built-in gathering for ordinary field nodes, standalone gathering orders and supervised collectable deliveries at Revenant’s Toll.
+**Version 0.1.0.4** prioritizes HQ ingredients for new characters, adds optional full-quality checks for subcrafts and aims for maximum collectability on crafted scrip farms.
 
 Use `/sworkshop` to open the production dashboard. Orders, templates, material rules, rotations, shopping lists, scrip profiles and session history are saved per character. The window uses SentinelCore's Obsidian and Modern 2 themes. The installer includes the shared assemblies, solver and license notices.
 
@@ -10,7 +10,7 @@ Use `/sworkshop` to open the production dashboard. Orders, templates, material r
 
 1. Save the gathering and crafting gearsets you need in the game. Enable vnavmesh for movement and Lifestream for cross-zone gathering and inn travel. In **Settings**, choose an inn or leave **Any available** selected. Review the provider on **Gathering**.
 2. If Artisan is loaded, finish its tasks and choose **Unload Artisan** on Dashboard. This requests a temporary Dalamud override until game restart. Use **Plugins → Restore Artisan** after production to reload it sooner. If switching is unavailable, use the Dalamud installer. Workshop can gather and travel with idle Artisan loaded, then waits in the room until it is unloaded.
-3. Review **Ingredients**. If you want to use HQ intermediates when normal stock runs out, choose **Normal first, then HQ**. This is the saved ingredient policy. Custom rotation overrides still apply.
+3. Review **Ingredients**. To prioritize HQ stock at every stage, choose **Use HQ first** on the paused dashboard. New characters start with **HQ first, then normal**. Existing characters retain their saved policy. This setting can consume HQ stock already in your bags. Custom rotation material overrides still apply.
 4. For a fixed-quantity collectable without a profile, **Gather + craft** defaults to **Until scrip cap**. This authorizes automatic hand-ins. Choose **Keep in bags** to retain the output. Review [collectable delivery and spending](#collectable-delivery-and-spending) before selecting a shopping list.
 5. Choose **Gather + craft** for the first order, including one already waiting on materials. This authorizes gathering, paid teleports, inn travel and crafting gearsets for this order only. Your saved automation switches stay unchanged. Pause, Stop, reload and completion end this run. Select the button again to continue. **Start** and **Resume** use saved permissions for regular crafting. Profiles with automatic turn-ins use their own delivery settings.
 
@@ -40,7 +40,7 @@ The built-in route checks live node IDs, the selected item and inventory changes
 
 The planner expands live recipe rows, including shards, crystals and clusters. It rounds up each synthesis by its yield, carries intermediate surplus to later orders and allocates each available bag unit once. Inventory changes invalidate the active plan. Maintain-quantity orders include eligible stock currently in bags. Fixed-quantity orders credit confirmed production. Large, invalid or circular dependency trees stop with a visible explanation.
 
-[Crafting and Raphael](Crafting/README.md) covers previewing, custom rotations, import, solver selection, simulation limits and the included worker. The default material policy uses normal-quality inputs. The planner counts HQ ingredients in bag availability, so check your material policy if the Crafting Log cannot select the requested inputs. Every synthesis requires a supported inn territory, matching room classification, job, materials, space, current equipment checks and a validated rotation. The game can still reject a recipe or action.
+[Crafting and Raphael](Crafting/README.md) covers material selection, quality targets, rotation previews and solver limits. Raphael aims for full quality on each HQ-capable intermediate. Turn on **Require 100% HQ subcrafts** to pause if the predicted minimum falls short. The separate final HQ requirement applies to ordinary HQ-capable items. Crafted collectables use ratings, and scrip farms target the maximum while enforcing the configured minimum. Every synthesis requires a verified inn, matching job, materials, space, equipment checks and a validated rotation. The game can still reject a recipe or action.
 
 ## Acquisition and optional providers
 

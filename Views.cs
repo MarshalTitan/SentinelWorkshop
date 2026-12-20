@@ -182,10 +182,11 @@ internal sealed partial class Feature
         bool artisan=!r.Gathered && (Loaded("Artisan") || requestedArtisan!=null);
         bool delivery=r.Collectable && !o.Maintain;
         bool full=r.Collectable && o.Farm==null && (!delivery || o.KeepCollectables || running && !deliveryEnabled) && stock.Condition>=0 && Plan.Left(o,stock,r)>stock.Slots-j.Reserve;
-        bool ingredients=editable && !r.Gathered && (plan.Steps.Any(x=>!x.Final) ||
-            plan.Needs.Keys.Any(id=>stock.Hq.GetValueOrDefault(id)>0));
-        bool explainHq=ingredients && j.Craft.Ingredients==0;
-        float extra=(offer || automaticOrder && !r.Gathered?58:0)+(artisan?58:0)+(full?39:0)+(ingredients?53:0)+(delivery?106:0)+(explainHq?37:0);
+        bool ingredients=editable && !r.Gathered;
+        bool subcrafts=ingredients && plan.Steps.Any(x=>!x.Final && x.Recipe.Hq && !x.Recipe.Collectable);
+        bool explainHq=ingredients && j.Craft.Ingredients!=CraftConfig.HqFirst;
+        float extra=(offer || automaticOrder && !r.Gathered?58:0)+(artisan?58:0)+(full?39:0)+(ingredients?53:0)
+            +(delivery?106:0)+(explainHq?53:0)+(subcrafts?53:0);
         var active=Card(c,230,268+extra,r.Name,ObsidianIcon.Gear);
         int done=o.Maintain?o.Quantity-Plan.Left(o,stock,r):o.Done;
         Line(active,96,$"{Job(r.Job)}  ·  Lv. {r.Level}",$"{done:N0} / {o.Quantity:N0}");
@@ -195,12 +196,24 @@ internal sealed partial class Feature
         if (ingredients)
         {
             Choice(active,buttons,"Ingredients",ref j.Craft.Ingredients,CraftEngine.Materials);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Normal first, then HQ allows HQ intermediates when normal stock runs out. Custom rotation overrides still apply.");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Saved for this character. HQ first uses available HQ ingredients at every stage. Custom rotation overrides still apply.");
             buttons+=53;
             if (explainHq)
             {
-                Hint(active,buttons+12,"To use HQ ingredients, choose Normal first, then HQ.",Gold);
-                buttons+=37;
+                if (active.Button("hqFirst","Use HQ first",16,buttons,180,42,color:Mint,
+                    hint:"Save HQ first, then normal for this character. This can use HQ items already in your bags."))
+                {
+                    j.Craft.Ingredients=CraftConfig.HqFirst;
+                    Changed("HQ first saved for this character.");
+                }
+                active.Text("Use HQ stock before normal at every stage",210,buttons+21,19,active.Width-225,Silver);
+                buttons+=53;
+            }
+            if (subcrafts)
+            {
+                Switch(active,buttons,"Require 100% HQ subcrafts",ref j.Craft.RequireHqSubcrafts);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Off aims for the highest achievable quality. On pauses before an HQ-capable subcraft if the predicted minimum is below full quality.");
+                buttons+=53;
             }
         }
         if (delivery) { DeliveryControls(active,j,o,buttons); buttons+=106; }
@@ -235,22 +248,29 @@ internal sealed partial class Feature
         { if (running) Stop("Paused"); else Start(j); }
         if (active.Button("plan","Materials",33+w,buttons,w,47)) settings.Page=3;
         if (active.Button("stop","Stop",50+2*w,buttons,w,47,color:Danger)) Stop("Stopped");
-        var box=Card(c,514+extra,453,"Production stages",ObsidianIcon.Layers);
+        float selection=!r.Gathered?42:0;
+        var box=Card(c,514+extra,453+selection,"Production stages",ObsidianIcon.Layers);
         var s=session??j.History.FirstOrDefault(x=>x.Order==o.Id);
         int shortages=plan.Needs.Values.Count(x=>x.Short>0);
         Line(box,93,"Materials",$"{plan.Needs.Count-shortages} / {plan.Needs.Count} sourced",shortages>0?Gold:Mint);
         Line(box,135,"Storage · gathering · drops",$"{s?.Retrieved??0} · {s?.Gathered??0} · {s?.Drops??0}",Ink);
         Line(box,177,"Crafts · failed",$"{s?.Crafts??0} · {s?.Failed??0}",Ink);
         Line(box,219,"Rotation",engine?.Rotation is {Length:>0} label?label:o.Rotation.Length>0?o.Rotation:"Raphael");
-        Line(box,261,"Predicted quality",engine?.PredictedQuality is int q?$"{q} / {engine.MaxQuality}":"Awaiting solve",Silver);
+        Line(box,261,"Quality · predicted minimum",engine?.PredictedQuality is int q?
+            $"{q} / {engine.MaxQuality}  ·  {engine.MinimumQuality}":"Awaiting solve",engine?.BelowTarget==true?Gold:Silver);
         Line(box,303,"Gil · earned · spent",$"{s?.Gil??0:N0} · +{s?.Earned??0:N0} · −{s?.Spent??0:N0}",Gold);
         var estimate=s is {Crafts:>0}?s.Seconds/s.Crafts*plan.Crafts:0;
         Line(box,344,"Crafts left · estimate",$"{plan.Crafts:N0}  ·  {(estimate>0?$"{estimate/60:N1} min":"—")}",Silver);
-        Line(box,385,"Intermediate items",$"{s?.Intermediate??0:N0}");
+        Line(box,385,"Intermediate items · HQ",$"{s?.Intermediate??0:N0}  ·  {s?.IntermediateHq??0:N0}");
         var list=j.Lists.Find(x=>x.Id==(j.Farms.Find(p=>p.Id==o.Farm)?.List??o.SpendList));
         var wishes=(list!=null?list.Items:j.Lists.SelectMany(x=>x.Items)).Where(w=>w.Enabled);
         Line(box,426,"Shopping · received · left",$"{wishes.Sum(x=>(long)x.Purchased):N0} · {wishes.Sum(x=>(long)x.Remaining(stock.Count(x.Item))):N0}",Mint);
-        End(c,986+extra);
+        if (!r.Gathered)
+        {
+            var policy=engine is {Busy:true}?engine.IngredientPolicy:CraftEngine.Materials[Math.Clamp(j.Craft.Ingredients,0,2)];
+            Line(box,468,"Ingredients",engine?.SelectedHq is int count?$"{policy}  ·  {count} HQ":policy,Silver);
+        }
+        End(c,986+extra+selection);
     }
     private bool Reorder<T>(ObsidianCanvas c,Journal j,float y,List<T> list,int i,float width)
     {
@@ -348,7 +368,8 @@ internal sealed partial class Feature
         Number(box,177,"Priority",ref o.Priority,0,10);
         Choice(box,227,"Quality",ref o.Profile,Profiles);
         Number(box,277,"Target collectability",ref o.Target,0,99999);
-        Switch(box,327,"Require 100% HQ",ref o.RequireHq);
+        if (r.Hq && !r.Collectable || o.RequireHq) Switch(box,327,"Require 100% HQ final items",ref o.RequireHq);
+        else Hint(box,349,r.Collectable?"Collectables use a rating instead of HQ.":"This recipe cannot produce HQ items.");
         string[] names=["Automatic",..j.Craft.Rotations.Select(x=>x.Name)];
         int rotation=Array.IndexOf(names,o.Rotation);
         if (Choice(box,377,"Custom rotation",ref rotation,names)) o.Rotation=rotation<1?"":names[rotation];

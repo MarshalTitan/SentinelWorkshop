@@ -10,7 +10,14 @@ public sealed class CraftConfig
     public bool AllowRaphaelFallback;
     public string Fallback = "";
     public int SolverTimeout = 40;
-    public int Ingredients;
+    // Preserve existing numeric choices saved by older clients. Only an absent
+    // setting gets the new default. An imported rotation can still restrict it.
+    internal const int HqFirst = 2;
+    public int Ingredients = HqFirst;
+    public bool RequireHqSubcrafts;
+
+    internal int MaterialsFor(CraftRotation? rotation) =>
+        rotation is { Ingredients: >0 } ? rotation.Ingredients-1 : Ingredients;
 }
 
 public sealed class CraftRotation
@@ -33,7 +40,10 @@ internal sealed record CraftInput(uint Recipe, int Job, int RecipeLevel, int Ski
     int Target, int Minimum, string Allowed, string Custom, string Conditions);
 
 internal readonly record struct CraftStep(uint Id, int Progress, int Durability, int Cp);
-internal sealed record CraftPrediction(int Floor, int Normal, int Seconds, CraftStep[] Steps);
+internal sealed record CraftPrediction(int Floor, int Normal, int Seconds, CraftStep[] Steps)
+{
+    internal bool MeetsMinimum(CraftInput input) => Floor >= input.Minimum;
+}
 
 internal static partial class SolverWorker
 {

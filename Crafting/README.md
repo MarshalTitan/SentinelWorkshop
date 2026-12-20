@@ -4,7 +4,15 @@
 
 Equip the crafting job and open a recipe in the Crafting Log. Select the materials you intend to use. On the Rotations page, choose **Preview Raphael** or **Preview custom**. This only reads the recipe, runs a simulation and shows the expected steps and quality. It never starts a craft or changes the selected materials.
 
-Production has a separate ingredient policy. The default is normal-quality inputs only. If a subcraft can produce HQ ingots, choose **Dashboard → Ingredients → Normal first, then HQ** to allow their use once normal stock runs out. Choose HQ first to prioritize quality. A custom rotation can override that policy. The order verifies the actual material selection, recipe and enabled Synthesize button again before starting.
+## HQ ingredients and quality targets
+
+New characters start with **HQ first, then normal**. Updates preserve the ingredient setting for each existing character. Pause the order and choose **Use HQ first** on Dashboard to switch once. This uses HQ stock already in your bags as well as new HQ outputs. If a recipe needs three ingots and only two are HQ, Workshop selects both HQ ingots and one normal ingot. **Normal first, then HQ** saves HQ stock until normal stock runs out. **Normal quality only** never selects HQ stock.
+
+The same policy applies to each synthesis, including an intermediate made from another intermediate. A custom rotation can override it. Imported rotations start with normal-only inputs. The dashboard shows the effective selection during synthesis and counts confirmed HQ intermediates. The solver reads the selected materials and starting quality from the Crafting Log before each craft.
+
+Raphael targets full quality on HQ-capable subcrafts, even with a fast final recipe. If full quality is out of reach it seeks the best quality it can achieve while completing the craft. For a stricter check, enable **Require 100% HQ subcrafts** on Dashboard or in **Rotations → Solver and ingredient settings**. Workshop pauses before spending materials if the predicted minimum falls short, and stops on an unexpected normal result. This setting affects newly crafted intermediates. It does not replace normal items already held or require HQ on recipes that cannot produce it.
+
+Use **Maximum quality** for ordinary final items and **Maximum collectability** for collectables. Crafted scrip farm orders aim for maximum collectability while retaining their minimum rating and any Exchange threshold. The separate **Require 100% HQ final items** setting applies to HQ-capable final items. Predictions are estimates. Explicit speed, target and custom rotation choices remain available.
 
 ## Continuing a subcraft order
 

@@ -60,6 +60,10 @@ internal sealed partial class CraftEngine : IDisposable
 
     internal string Status { get; private set; } = "Ready. Raphael will solve on demand.";
     internal int? PredictedQuality => forecast?.Normal;
+    internal int? MinimumQuality => forecast?.Floor;
+    internal bool BelowTarget => forecast!=null && key!=null && forecast.Floor<key.Target;
+    internal int? SelectedHq { get; private set; }
+    internal string IngredientPolicy => Materials[Math.Clamp(preference,0,Materials.Length-1)];
     internal int MaxQuality => key?.Quality ?? 0;
     internal string Rotation => rotationName;
     internal bool Busy => active;
@@ -78,6 +82,7 @@ internal sealed partial class CraftEngine : IDisposable
         active = sent = false;
         synthesisWindow = null;
         attempted = 0;
+        SelectedHq = null;
         expectedName = "";
         preview = false;
         rowId = 0;
@@ -191,7 +196,10 @@ internal sealed partial class CraftEngine : IDisposable
         triedFallback = false;
         preferred = Custom(rotation);
         rotationName = rotation?.Name ?? "Raphael";
-        preference = rotation is { Ingredients: >0 } ? rotation.Ingredients-1 : config.Ingredients;
+        preference = config.MaterialsFor(rotation);
+        SelectedHq = null;
+        forecast = null;
+        key = null;
         allowAutoFallback = config.AllowRaphaelFallback;
         rowId = row.RowId;
         zone = client.TerritoryType;
@@ -246,8 +254,13 @@ internal sealed partial class CraftEngine : IDisposable
             var row = book->RecipeList->SelectedRecipe;
             if (row == null || row->RecipeId != rowId || row->ItemId != item)
                 return Wait("Waiting for the exact recipe.");
-            if (!PrepareMaterials(window,row,inv,preference,out var amounts))
+            if (!PrepareMaterials(window,row,inv,preference,out var amounts,out int selectedHq))
+            {
+                SelectedHq=null;
+                stable=null;
                 return Wait("Selecting approved materials.");
+            }
+            SelectedHq=selectedHq;
             var latest = Read(recipe,row,window,inv,this.profile,this.target,hq,preferred,amounts,minRating);
             if (stable != latest)
             {
@@ -260,7 +273,7 @@ internal sealed partial class CraftEngine : IDisposable
                 return Wait("Validating rotation against current gear and materials.");
             }
             if (forecast == null) return Pause("No validated rotation available.");
-            if (forecast.Floor < latest.Minimum)
+            if (!forecast.MeetsMinimum(latest))
             {
                 var issue = $"Minimum predicted quality {forecast.Floor} falls short of {latest.Minimum}.";
                 if (Fallback(issue)) return Wait("Trying approved fallback.");

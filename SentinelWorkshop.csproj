@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.3</Version>
+    <Version>0.1.0.4</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
-    <Description>Fixes synthesis stalling on step one when the Crafting Log clears the recipe ID. Workshop verifies the active synthesis and its output before continuing to the next subcraft. Use /sworkshop for gathering, inn crafting and optional collectable delivery with Sentinel Exchange.</Description>
+    <Description>Prioritize HQ ingredients across recipe chains, aim for maximum collectability on scrip farms and optionally require full quality before crafting intermediates. Use /sworkshop for gathering, inn crafting and optional collectable delivery with Sentinel Exchange.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelWorkshop</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;workshop</Tags>

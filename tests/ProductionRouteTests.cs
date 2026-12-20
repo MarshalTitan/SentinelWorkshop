@@ -55,7 +55,7 @@ internal static class ProductionRouteTests
         Check(automatic.Next(Missing(),true,true,false)==NextStage.Gather,"recheck inventory on arrival");
         stock.Bags[5116]++;
 
-        int actions=0, pauses=0, usedHq=0;
+        int actions=0, pauses=0, usedHq=0, nestedHq=0, firstPliersHq=0;
         var made=new Dictionary<uint,int>();
         while (o.Done<o.Quantity && actions<455)
         {
@@ -72,8 +72,10 @@ internal static class ProductionRouteTests
             foreach (var ingredient in step.Recipe.Parts)
             {
                 var hq=stock.Hq.GetValueOrDefault(ingredient.Item);
-                int use=CraftEngine.DesiredHq(1,ingredient.Count,stock.Count(ingredient.Item)-hq,hq);
+                int use=CraftEngine.DesiredHq(j.Craft.MaterialsFor(null),ingredient.Count,stock.Count(ingredient.Item)-hq,hq);
                 if (use<0 || use>hq) throw new InvalidDataException("Unavailable intermediate");
+                if (step.Recipe.Id==3623 && ingredient.Item==19943) nestedHq+=use;
+                if (step.Final && o.Done==0) firstPliersHq+=use;
                 usedHq+=use;
                 stock.Hq[ingredient.Item]=hq-use;
                 stock.Bags[ingredient.Item]-=ingredient.Count;
@@ -88,6 +90,7 @@ internal static class ProductionRouteTests
         Check(actions==454 && o.Done==200 && pauses==1 && Refresh().Steps.Count==0 && stock.Bags.Values.All(x=>x>=0),"simulated full order, one space break");
         Check(made[3626]==150 && made[3620]==52 && made[3623]==52 && made[34072]==200,"all four recipes");
         Check(usedHq==254 && stock.Hq.Values.Sum()==0,"all HQ intermediate outputs used with permission");
+        Check(nestedHq==52 && firstPliersHq==4,"HQ Oroshigane into Tama-hagane, then all four HQ ingots before existing normal stock");
         Check(ProductionRoute.For(j,false)==saved,"no authority carried into the next order");
         j.AutoInn=j.AutoGather=true;
         Check(ProductionRoute.For(j,false)==automatic,"saved automatic routes still honored");

@@ -162,9 +162,10 @@ internal sealed partial class CraftEngine
     // Change at most one selector per poll and observe the result on a later
     // tick. These callbacks adjust the log UI only. Never write inventory data.
     private static unsafe bool PrepareMaterials(AddonRecipeNote* window, RecipeNote.RecipeEntry* row,
-        GameInventory* inv, int preference, out string identity)
+        GameInventory* inv, int preference, out string identity, out int high)
     {
         identity = "";
+        high = 0;
         var amounts = new StringBuilder();
         for (int i=0; i<6; ++i)
         {
@@ -179,6 +180,7 @@ internal sealed partial class CraftEngine
                 SelectOne(window, i, slot.HQCount < want);
                 return false;
             }
+            high += slot.HQCount;
             amounts.Append(slot.ItemId).Append(':').Append(slot.HQCount).Append('/');
         }
         identity = amounts.ToString();
