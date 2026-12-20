@@ -3,7 +3,7 @@
     "Author": "MTitan",
     "Name": "Sentinel Workshop",
     "InternalName": "SentinelWorkshop",
-    "AssemblyVersion": "0.1.0.3",
+    "AssemblyVersion": "0.1.0.4",
     "Description": "Plan recursive orders, check material availability and manage crafting sessions. Use /sworkshop to open Sentinel Workshop. Works independently of Sentinel Hub.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/MarshalTitan/SentinelWorkshop",
@@ -20,12 +20,12 @@
     "IconUrl": "https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png",
     "Punchline": "Plan production, reserve ingredients and manage crafting rotations.",
     "AcceptsFeedback": true,
-    "TestingAssemblyVersion": "0.1.0.3",
+    "TestingAssemblyVersion": "0.1.0.4",
     "TestingDalamudApiLevel": 15,
     "SupportsProfiles": true,
-    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.1.0.3/SentinelWorkshop.zip",
-    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.1.0.3/SentinelWorkshop.zip",
-    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.1.0.3/SentinelWorkshop.zip",
-    "LastUpdate": 1797729957
+    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.1.0.4/SentinelWorkshop.zip",
+    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.1.0.4/SentinelWorkshop.zip",
+    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.1.0.4/SentinelWorkshop.zip",
+    "LastUpdate": 1797733374
   }
 ]
