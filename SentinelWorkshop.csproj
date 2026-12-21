@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.7</Version>
+    <Version>0.1.0.8</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
@@ -23,7 +23,7 @@
     <None Include="obj/solver/dist/Raphael-LICENSES.txt" Link="assets/Raphael-LICENSES.txt" CopyToOutputDirectory="PreserveNewest" Condition="Exists('obj/solver/dist/Raphael-LICENSES.txt')" />
     <InternalsVisibleTo Include="Tests" />
     <None Include="assets/icon.png" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.7.0.1]" />
-    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.7.0.1]" />
+    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.8.0.1]" />
+    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.8.0.1]" />
   </ItemGroup>
 </Project>
