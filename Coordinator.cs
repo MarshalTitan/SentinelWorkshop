@@ -1,3 +1,4 @@
+using SentinelCore.Diagnostics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin;
 using Lumina.Excel.Sheets;
@@ -126,8 +127,9 @@ internal sealed partial class Feature
         if (j.Orders.Count==0) return "No pending orders";
         var o = j.Orders[0];
         var title = catalog.All.GetValueOrDefault(o.Recipe)?.Name ?? "Production";
-        var stage = j.Pending!=null?"Exchange":craft!=null?"Crafting":ToAppraiser?"Travel to Exchange":waitingForScrips?"Scrip cap":traveling?"Traveling":repairHold?"Repair":NativeGathering?"Built-in gathering":runId!=null?"Gathering":huntId!=0?"Hunting":"Production";
-        return $"{Clean(title,38)} · {o.Done}/{o.Quantity}\n{(running?"Running":"Paused")} · {stage} · {j.Orders.Count} orders";
+        string quality=engine?.PredictedQuality is int q ? $" · predicted Q {q}/{engine.MaxQuality}" : "";
+        int missing=plan.Needs.Values.Count(n=>n.Short>0);
+        return $"{Clean(title,38)} · {o.Done}/{o.Quantity}\n{(running?Stage:"Paused")} · {plan.Needs.Count-missing}/{plan.Needs.Count} materials{quality}";
     }
     private bool CanAutomate(Journal j) => !automaticOrder && j.Pending==null && craft==null &&
         !InTransit && huntId==0 && moving==null && equipJob==0 && !repairHold &&
@@ -157,6 +159,8 @@ internal sealed partial class Feature
         if (automaticOrder) RememberCrafter();
         engine.Stop();
         if (!running) BeginSession(j,j.Orders[0],row);
+        signals?.Emit(first.Id==suspended?SignalKind.Resumed:SignalKind.Started);
+        suspended=interrupted=Guid.Empty;
         running=true; progressAt=Environment.TickCount64; tickAt=0; alternate=false; blockedAt=0;
         Status("Checking the production plan"); Changed(); Persist();
     }
@@ -171,6 +175,15 @@ internal sealed partial class Feature
     private void Stop(string text, bool cancelOrder = true)
     {
         var was=running;
+        if (was)
+        {
+            var id=Book?.Orders.FirstOrDefault()?.Id??Guid.Empty;
+            suspended=text=="Paused" ? id : Guid.Empty;
+            resumeAutomation=automaticOrder;
+            interrupted=text is "Paused" or "Stopped" or "Unloaded" or "Signed out" || session==null ? Guid.Empty : id;
+            signals?.Emit(interrupted!=Guid.Empty ? SignalKind.UnexpectedStop : text=="Paused" ? SignalKind.Paused :
+                session==null ? SignalKind.ActivityCompleted : SignalKind.Cancelled);
+        }
         running=automaticOrder=false;
         stockMissingAt=transitionAt=settleUntil=0;
         completedRecipe=0;
@@ -473,7 +486,7 @@ internal sealed partial class Feature
             Status(step.Recipe.Name+" · "+engine.Status);
             if (outcome==CraftResult.Running) return;
             if (outcome!=CraftResult.Completed)
-            { if (outcome==CraftResult.Failed) session!.Failed++; Stop(engine.Status); return; }
+            { if (outcome==CraftResult.Failed) { session!.Failed++; signals?.Emit(SignalKind.ActionFailed,Math.Min(100000,session.Failed)); } Stop(engine.Status); return; }
             completedAt=now; dirty=true;
             return;
         }

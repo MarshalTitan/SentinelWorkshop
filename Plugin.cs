@@ -60,6 +60,7 @@ internal sealed partial class Feature : IDisposable
     private readonly ITextureProvider? textures;
     private readonly ICommandManager? commands;
     private readonly IDataManager? data;
+    private readonly SentinelSignals? signals;
     private Action? detach; internal Action? reveal;
     private ulong character;
     private long saveAt, tickAt, noticeUntil;
@@ -82,6 +83,11 @@ internal sealed partial class Feature : IDisposable
         if (framework != null) framework.Update += Update;
         if (inventory != null) inventory.InventoryChangedRaw += InventoryChanged;
         if (pi == null || data == null) return;
+        var workflow=new WorkflowPort(pi,"SentinelWorkshop",Workflow,Control);
+        detach+=workflow.Dispose;
+        signals=new(pi,SentinelCore.Diagnostics.SignalSource.Workshop);
+        detach+=signals.Dispose;
+        if (textures!=null) orderIcons=new(textures,data);
         pi.ActivePluginsChanged += OnPlugins;
         index = Task.Run(() => Index.Make(data, cancel.Token));
         try
@@ -110,7 +116,7 @@ internal sealed partial class Feature : IDisposable
     internal void SelectCharacter(ulong id)
     {
         if (id == character) return;
-        Stop("Signed out"); engine?.Dispose(); engine = null;
+        Stop("Signed out"); suspended=interrupted=Guid.Empty; resumeAutomation=false; engine?.Dispose(); engine = null;
         Flush();
         character = id;
         Book = id == 0 ? null : settings.Open(id);

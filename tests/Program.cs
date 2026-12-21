@@ -17,6 +17,8 @@ var b=f.catalog;
 j.Orders.Clear();
 j.Sources[1004].Keep=0;
 j.Add(new(){Recipe=1,Quantity=100});
+var card=f.Workflow();
+Require(card.Valid && card.Total==100 && !card.CanStart && !f.Control("Start") && !f.Control("Stop"),"offline Workshop rejects workflow requests");
 var p=Plan.Build(b,j,new Stock());
 Require(p.Error=="" && p.Count==100 && p.Crafts==400,"100 weapons with recursive ingredients");
 Require(p.Needs[1004].Short==400 && p.Needs[1005].Short==200 && p.Needs[1006].Short==100,"all raw materials");

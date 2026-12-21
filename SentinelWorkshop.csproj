@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.8</Version>
+    <Version>0.1.0.9</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
-    <Description>Keep the Crafting Log open between consecutive copies of the same recipe. Workshop verifies each result and rechecks HQ materials, gear, quality and bag space before starting the next craft.</Description>
+    <Description>Keep the Crafting Log open between consecutive copies of the same recipe. Workshop verifies each result and rechecks HQ materials, gear, quality and bag space before starting the next craft. Hub can track production, materials and quality and control saved orders.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelWorkshop</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;workshop</Tags>
@@ -23,7 +23,7 @@
     <None Include="obj/solver/dist/Raphael-LICENSES.txt" Link="assets/Raphael-LICENSES.txt" CopyToOutputDirectory="PreserveNewest" Condition="Exists('obj/solver/dist/Raphael-LICENSES.txt')" />
     <InternalsVisibleTo Include="Tests" />
     <None Include="assets/icon.png" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.8.0.1]" />
-    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.8.0.1]" />
+    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.8.1.1]" />
+    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.8.1.1]" />
   </ItemGroup>
 </Project>

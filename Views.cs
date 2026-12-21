@@ -294,7 +294,14 @@ internal sealed partial class Feature
         {
             var o=j.Orders[i]; var name=catalog.All.GetValueOrDefault(o.Recipe)?.Name??$"Recipe #{o.Recipe}";
             c.Fill(0,y,c.Width,102,Panel,12);c.Edge(0,y,c.Width,102,i==0?Mint:Rule,12);
-            c.Text(name,52,y+28,22,c.Width-233,Ink,true);
+            if (orderIcons!=null && catalog.All.GetValueOrDefault(o.Recipe) is {} recipe)
+            {
+                var before=ImGui.GetCursorScreenPos();
+                c.Cursor(52,y+10);
+                orderIcons.Draw(SentinelCore.UI.GameIconKind.Item,recipe.Item,new System.Numerics.Vector2(36*c.Scale));
+                ImGui.SetCursorScreenPos(before);
+            }
+            c.Text(name,98,y+28,22,c.Width-279,Ink,true);
             c.Text($"{o.Done} / {o.Quantity}   ·   P{o.Priority}",14,y+77,18,c.Width-285,Silver);
             if (editable)
             {
