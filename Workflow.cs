@@ -6,6 +6,62 @@ namespace SentinelWorkshop;
 
 internal sealed partial class Feature
 {
+    // The caller supplies an item and the remaining quantity, never commands or a recipe from another character.
+    internal static Order? ForLeve(Recipes catalog,uint item,int count,bool preferHq,uint job)
+    {
+        if (item==0 || count is <1 or >9999 || !catalog.ByItem.TryGetValue(item,out var options)) return null;
+        var formula=options.Where(f=>!f.Gathered && !f.Collectable && f.Item==item)
+            .OrderByDescending(f=>preferHq && f.Hq).ThenByDescending(f=>f.Job==job)
+            .ThenBy(f=>f.Level).ThenBy(f=>f.Id).FirstOrDefault();
+        return formula==null ? null : new Order {Recipe=formula.Id,Quantity=count,RequireHq=preferHq && formula.Hq};
+    }
+    private bool LeveRequest(uint item,int count,bool preferHq,bool run)
+    {
+        if (framework?.IsInFrameworkUpdateThread!=true || !Live || Book==null || !editable ||
+            index!=null || InTransit || Unsafe || saveFailed || draft!=null || !LoadedLeves()) return false;
+        var order=ForLeve(catalog,item,count,preferHq,player!.ClassJob.RowId);
+        if (order==null) return false;
+        if (!run)
+        {
+            draft=order; edit=Guid.Empty; preview=null; settings.Page=2; reveal?.Invoke();
+            return true;
+        }
+        // A handoff must not append to another order, interrupt it or inherit a prior manual override.
+        if (!Book.AllowLeveOrders || Book.Orders.Count!=0 || engine==null || !PeersReady(true) ||
+            !lease.TryAcquire()) return false;
+        var journal=Book;
+        try
+        {
+            journal.Add(order);
+            Start(journal);
+            return running;
+        }
+        finally
+        {
+            if (!running) { journal.Orders.Remove(order); lease.Release(); }
+        }
+        bool LoadedLeves()=>pi!=null && pi.InstalledPlugins.Any(p=>p.IsLoaded && p.InternalName=="SentinelLeves");
+    }
+
+    private bool PeersReady(bool handoff=false)
+    {
+        if (pi==null) return false;
+        if (handoff) { invalidate=true; RefreshProviders(Environment.TickCount64); }
+        foreach(var id in Guarded)
+        {
+            if (!Loaded(id)) continue;
+            var state=WorkflowPort.Read(pi,id);
+            // Older installations still allow the local idle confirmation. A live conflict always wins.
+            if (state==null)
+            {
+                if (handoff || !confirmedIdle) return false;
+                continue;
+            }
+            if (state.Phase is not ("Idle" or "Paused" or "Waiting")) return false;
+        }
+        return true;
+    }
+
     private Guid suspended, interrupted;
     private bool resumeAutomation;
     private GameIcons? orderIcons;

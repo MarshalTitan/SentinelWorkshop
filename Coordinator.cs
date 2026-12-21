@@ -98,7 +98,7 @@ internal sealed partial class Feature
     private bool Blocked()
     {
         if (requestedArtisan!=null) { Status("Waiting for Dalamud to switch Artisan."); return true; }
-        if (Guarded.Any(Loaded) && !confirmedIdle)
+        if (!PeersReady())
         { Stop("Pause Leves and Scheduler, then confirm in Plugins."); return true; }
         foreach (var (name, check) in Checks)
         {
@@ -143,7 +143,7 @@ internal sealed partial class Feature
         if (!catalog.All.TryGetValue(j.Orders[0].Recipe, out var row)) { Tell("Missing recipe."); return; }
         invalidate=true;
         RefreshProviders(Environment.TickCount64);
-        if (Guarded.Any(Loaded) && !confirmedIdle) { Tell("Pause Leves and Scheduler, then confirm in Plugins."); settings.Page=12; return; }
+        if (!PeersReady()) { Tell("Pause Leves and Scheduler, then confirm in Plugins."); settings.Page=12; return; }
         var first=j.Orders[0];
         var farm=j.Farms.Find(x=>x.Id==first.Farm);
         bool deliver=DeliveryPlan.Enabled(first,row,farm,automate);

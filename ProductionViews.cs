@@ -220,6 +220,11 @@ internal sealed partial class Feature
         Heading(c,"Plugins","Each order uses only enabled routes. Keep competing automation paused.");
         RefreshProviders(Environment.TickCount64);
         float y=103;
+        if (!running)
+        {
+            Switch(c,y,"Allow Leves to start production on an empty queue",ref j.AllowLeveOrders);
+            y+=63;
+        }
         if(!running && Guarded.Any(Loaded))
         {
             Switch(c,y,"Leves and Scheduler are paused for this session",ref confirmedIdle);

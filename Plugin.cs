@@ -92,6 +92,16 @@ internal sealed partial class Feature : IDisposable
         index = Task.Run(() => Index.Make(data, cancel.Token));
         try
         {
+            var review=pi.GetIpcProvider<uint,int,bool,bool>("Sentinel.SentinelWorkshop.LeveDraft.v1");
+            review.RegisterFunc((item,count,hq)=>LeveRequest(item,count,hq,false));
+            detach+=review.UnregisterFunc;
+            var produce=pi.GetIpcProvider<uint,int,bool,bool>("Sentinel.SentinelWorkshop.LeveOrder.v1");
+            produce.RegisterFunc((item,count,hq)=>LeveRequest(item,count,hq,true));
+            detach+=produce.UnregisterFunc;
+        }
+        catch { /* Optional integration. Local production remains usable. */ }
+        try
+        {
             var confirm=pi.GetIpcProvider<string,bool>("Sentinel.SentinelWorkshop.ApproveExchange.v1");
             confirm.RegisterFunc(ApproveExchange);
             detach+=confirm.UnregisterFunc;

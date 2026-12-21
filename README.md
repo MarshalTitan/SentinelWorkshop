@@ -138,3 +138,7 @@ Monster source observations derive from [FFXIV Teamcraft data](https://github.co
 ### Workflow supervision
 
 Hub displays the current order, material coverage, estimated time when available and predicted quality. Start uses the existing order settings. Pause is available between crafts and outside transfers. Stop requests immediate cancellation of plugin actions and leaves the order in Workshop for review. It cannot undo an action already sent to the game. Existing provider checks and manual confirmations still apply. Rewind receives local numeric events without item or character names.
+
+### Leve deliveries
+
+A Leves request can open a draft for review. To permit an automatic start, enable **Allow Leves to start production on an empty queue** on the Plugins page for this character and enable the corresponding option in Leves. Workshop requires the other workflows to be idle, paused or waiting on the handoff, refuses to overwrite drafts or orders, and uses the character's existing order settings. Acknowledgment is only acceptance of the request. Verify stock before delivery.

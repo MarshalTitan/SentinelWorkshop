@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.9</Version>
+    <Version>0.1.0.10</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
-    <Description>Keep the Crafting Log open between consecutive copies of the same recipe. Workshop verifies each result and rechecks HQ materials, gear, quality and bag space before starting the next craft. Hub can track production, materials and quality and control saved orders.</Description>
+    <Description>Review levequest drafts and optionally produce missing tradecraft items on an empty queue. Track materials, quality and workflow status in Hub. Use /sworkshop to configure production.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelWorkshop</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;workshop</Tags>

@@ -46,6 +46,7 @@ public sealed partial class Journal
     public List<Session> History = [];
     public Dictionary<uint, int> Gearsets = [];
     public int Reserve = 4, Repair = 15, DarkMatter, Inn, AltInn, StallMinutes = 15;
+    public bool AllowLeveOrders;
     public bool AutoGear, AutoInn, AutoGather, AutoStorage, AutoHunt;
     public int GatheringProvider;
     public bool Overlay, OverlayMinimized, Lock;

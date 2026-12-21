@@ -17,6 +17,9 @@ var b=f.catalog;
 j.Orders.Clear();
 j.Sources[1004].Keep=0;
 j.Add(new(){Recipe=1,Quantity=100});
+Require(!j.AllowLeveOrders && Feature.ForLeve(b,1001,7,true,9) is {Recipe:1,Quantity:7,RequireHq:true},"explicit leve enrollment and HQ recipe choice");
+Require(Feature.ForLeve(b,1001,0,false,9)==null && Feature.ForLeve(b,1001,10000,false,9)==null &&
+    Feature.ForLeve(b,0,5,true,9)==null && Feature.ForLeve(b,1001,2,false,9) is {RequireHq:false},"reject invalid handoffs");
 var card=f.Workflow();
 Require(card.Valid && card.Total==100 && !card.CanStart && !f.Control("Start") && !f.Control("Stop"),"offline Workshop rejects workflow requests");
 var p=Plan.Build(b,j,new Stock());
