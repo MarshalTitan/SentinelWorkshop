@@ -190,6 +190,7 @@ internal sealed partial class CraftEngine
                 Number(addon->CurrentDurability), Number(addon->CurrentQuality));
             check = frame.Check(key,item,forecast.Steps,attempted);
         }
+        Observed=check is StepCheck.Ready or StepCheck.Changed ? frame:null;
         switch (check)
         {
             case StepCheck.Ready: break;

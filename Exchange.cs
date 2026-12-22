@@ -118,7 +118,7 @@ internal sealed partial class Feature
         Stop("Could not save. Verify the last action before restarting.");
         return false;
     }
-    private bool Buy(Journal j, Wish w, int missing = int.MaxValue, Order? order = null)
+    private bool Buy(Journal j, Wish w, int missing = int.MaxValue, Order? order = null, RestockRule? rule=null)
     {
         if (j.Pending != null || !Live || (running && order == null)) return false;
         var info = Exchange(new { Op="balance", w.Currency });
@@ -131,13 +131,15 @@ internal sealed partial class Feature
         int qty = w.Next(offer.Held,balance,missing,offer.Owned);
         if (qty <= 0) { marketMessage = "Check enable, quantity, limit, reserve and balance."; return false; }
         long cost = (long)(qty / w.Yield) * w.Cost;
+        if(rule!=null && !rule.Approves(w,offer.Held,balance,qty,cost))
+        { marketMessage = "Outside the restock target, spending limit or currency reserve.";return false; }
         if (cost > int.MaxValue || (w.Currency == 1 && cost > j.GilLimit-j.GilSpent))
         { marketMessage = "Increase the approved budget first."; return false; }
         var stack = data?.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(w.Item)?.StackSize ?? 1u;
         int room = (int)Math.Ceiling((double)qty / Math.Max(1,stack));
         if (!stock.Space(Math.Max(j.Reserve,j.Farms.Find(x=>x.Id==order?.Farm)?.Free??0), room)) { marketMessage = "The purchase would use reserved inventory slots."; return false; }
         var t = new Ticket(Guid.NewGuid(),w.Id,order?.Id ?? Guid.Empty,w.Item,w.Currency,qty,(int)cost,false,w.Shop);
-        Submit(j,t,new { Op="buy",t.Id,t.Item,t.Currency,t.Quantity,t.Limit,w.Reserve,w.Shop,w.Territory });
+        Submit(j,t,new { Op="buy",t.Id,t.Item,t.Currency,t.Quantity,t.Limit,Reserve=Math.Max(w.Reserve,rule?.Reserve??0),w.Shop,w.Territory });
         return true;
     }
     private void Submit(Journal j, Ticket t, object request)

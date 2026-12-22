@@ -16,7 +16,8 @@ internal sealed partial class Feature
         new(6,"Rotations",ObsidianIcon.Tune), new(7,"Collectables",ObsidianIcon.Star),
         new(8,"Scrip farming",ObsidianIcon.Calendar), new(9,"Shopping lists",ObsidianIcon.BagCheck),
         new(10,"Storage",ObsidianIcon.Bag), new(11,"History",ObsidianIcon.History),
-        new(12,"Plugins",ObsidianIcon.Plug,true), new(13,"Settings",ObsidianIcon.Gear)
+        new(12,"Plugins",ObsidianIcon.Plug,true), new(13,"Settings",ObsidianIcon.Gear),
+        new(14,"Production costs",ObsidianIcon.Layers),new(15,"Restock rules",ObsidianIcon.BagCheck)
     ];
     private static readonly string[] Profiles=["Maximum quality","Guaranteed completion","Maximum collectability","Target collectability","Fast production","Custom rotation"];
     private static readonly string[] Routes=Enum.GetNames<Route>();
@@ -43,13 +44,15 @@ internal sealed partial class Feature
         {
             "dashboard"=>0, "orders"=>1,"browser"=>2,"materials"=>3,"gather"=>4,"hunt"=>5,
             "rotations"=>6,"collectables"=>7,"scrips"=>8,"shopping"=>9,"storage"=>10,
-            "history"=>11,"plugins"=>12,"settings"=>13,_=>settings.Page
+            "history"=>11,"plugins"=>12,"settings"=>13,"costs"=>14,"restock"=>15,_=>settings.Page
         };
         if (s=="browser") draft=null;
         SaveSoon(); return false;
     }
     private void ResetView()
     {
+        recentChanges.Clear();baseline.Clear();comparison.Clear();observedAt=maintainAt=0;
+        maxFirst=-1;lastQuote=0;currentRule=null;historyPos=0;costPage=0;
         balance=null; wallet=0; balanceAt=0; acknowledge=false; confirmedIdle=false;
         draft=null; results=null; query=name=""; cursor=offset=0; drag=-1; previousPage=-1;
         draftFarm=null; material=0; deleting=edit=editing=Guid.Empty;
@@ -89,6 +92,8 @@ internal sealed partial class Feature
             case 11: History(c,j); break;
             case 12: Plugins(c,j); break;
             case 13: Options(c,j); break;
+            case 14: Costs(c,j);break;
+            case 15: Rules(c,j);break;
             default: Dashboard(c,j); break;
         }
     }
@@ -175,6 +180,7 @@ internal sealed partial class Feature
             Hint(start,137,"Crafting stays inside an inn. Nothing starts automatically.");
             if (start.Button("browse","Browse recipes",15,174,224,47,ObsidianIcon.Search,Mint)) settings.Page=2;
             if (c.Button("history","Recent sessions",0,494,219,45,ObsidianIcon.History)) settings.Page=11;
+            if(c.Button("restock","Restock rules",232,494,188,45))settings.Page=15;
             End(c,570);return;
         }
         RefreshProviders(Environment.TickCount64);
@@ -270,7 +276,9 @@ internal sealed partial class Feature
             var policy=engine is {Busy:true}?engine.IngredientPolicy:CraftEngine.Materials[Math.Clamp(j.Craft.Ingredients,0,2)];
             Line(box,468,"Ingredients",engine?.SelectedHq is int count?$"{policy}  ·  {count} HQ":policy,Silver);
         }
-        End(c,986+extra+selection);
+        if(c.Button("costs","Review costs",0,986+extra+selection,205,46,ObsidianIcon.Layers,Mint))settings.Page=14;
+        if(c.Button("restock","Restock rules",217,986+extra+selection,196,46))settings.Page=15;
+        End(c,1050+extra+selection);
     }
     private bool Reorder<T>(ObsidianCanvas c,Journal j,float y,List<T> list,int i,float width)
     {

@@ -1,8 +1,18 @@
 # Sentinel Workshop
 
-**Version 0.1.0.7** keeps the Crafting Log open for consecutive copies of the same recipe. This works for subcrafts and final items without a new setting. Each synthesis still gets fresh ingredient, gear, solver and inventory checks. Choose **HQ first, then normal** to use HQ intermediates as they become available.
+## Version 0.2.0.0
 
-Use `/sworkshop` to open the production dashboard. Orders, templates, material rules, rotations, shopping lists, scrip profiles and session history are saved per character. The window uses SentinelCore's Obsidian and Modern 2 themes. The installer includes the shared assemblies, solver and license notices.
+Queue your recipes and use **Review costs** or `/sworkshop costs` before starting. Refresh quotes after changing the queue or stock. Workshop checks the first 128 distinct results and ingredients with Inventory and Exchange. Open Inventory and Exchange first if a lookup returns unknown. Prices entered in Inventory and total expected teleport gil are estimates. Set the trip to zero only for a free trip. The cash estimate uses the cheapest simple gil bundle for each Exchange input, does not establish vendor access and excludes fees, labor and carried materials. The actual purchase line uses confirmed shopping receipts.
+
+Capacity is the first recipe’s maximum output using current bags and recursive crafting after other orders’ allocations and minimums. Storage readings remain advisory until the game verifies a transfer. The built-in gathering planner puts local sites first and favors regions serving several materials. Work times cover planned syntheses and known gathering routes for the current batch. They use up to 12 successful runs per recipe or the editable seconds per unit. History separates actual elapsed time and verified material consumption. Incidental or ambiguous changes are excluded when the delta does not match the recipe exactly.
+
+Use `/sworkshop restock` to set per-character minimums, targets, allowed methods and confirmation preferences. Below the minimum Workshop chooses an allowed recipe, then ordinary gathering, then an enabled Material shopping entry. Automatic enrollment stages one order in an empty queue. It never starts production or accepts a purchase. Removed orders require another explicit request until stock first recovers. Use an approved start through Workshop or Hub. Scheduling and status use the same existing workflow checks. A purchase needs a compatible enabled entry with the correct currency, quantity, vendor and spending limits. Both entry and rule limits apply to the entry’s cumulative spend. The stricter reserve applies, along with the Workshop gil limit and Exchange’s own safeguards.
+
+Optional SentinelCore services expose order recommendations, item lookup, safe display and estimate preferences, live synthesis readings, aggregate counters and brief item evidence to installed local plugins. Report Issue opens Rewind. No game account or message content is shared.
+
+Workshop keeps the Crafting Log open for consecutive copies of the same recipe. This works for subcrafts and final items without a new setting. Each synthesis still gets fresh ingredient, gear, solver and inventory checks. Choose **HQ first, then normal** to use HQ intermediates as they become available.
+
+Use `/sworkshop` to open the production dashboard. Orders, templates, material rules, rotations, shopping lists, scrip profiles and session history are saved per character. The window uses the shared SentinelCore themes. The installer includes the shared assemblies, solver and license notices.
 
 **Supervise production.** Use `/sworkshop stop` to stop Workshop and release control. Workshop requests cancellation of its own pending jobs. An action already sent to the game may still complete. Check open prompts, inventory and any pending Exchange receipt before resuming. Workshop never discards, sells or destroys items to recover bag space.
 

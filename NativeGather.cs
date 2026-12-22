@@ -62,7 +62,7 @@ internal sealed partial class Feature
         uint zone = client!.TerritoryType;
         bool Unlocked(uint id) => Loaded("Lifestream") && UIState.Instance()!=null && UIState.Instance()->IsAetheryteUnlocked(id);
         gatherHint = "Check gathering levels, attunements and Lifestream.";
-        foreach (var need in list)
+        foreach (var need in Projection.Cluster(list,catalog.NativeSites,zone))
         {
             if (!NativePlan.Eligible(need) || !catalog.NativeSites.TryGetValue(need.Item,out var sites)) continue;
             bool both=sites.Any(x=>x.Job==16) && sites.Any(x=>x.Job==17);
@@ -92,7 +92,7 @@ internal sealed partial class Feature
         if (session==null || r.LastClick==0) return;
         int gain=r.Observe(bags.Count(r.Item));
         if (gain<=0) return;
-        session.Gathered+=gain;
+        session.Gathered+=gain;GatherGain(r.Item,gain);
         CreditOrdinary(j,gain);
         progressAt=now;
         r.Failed=0;

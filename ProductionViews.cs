@@ -122,7 +122,7 @@ internal sealed partial class Feature
         foreach(var n in all.Needs.Values.Skip(cursor).Take(7))
         {
             bool active=n.Item==material;
-            c.Fill(0,y,c.Width,74,active?0x13392e:Panel,10);c.Edge(0,y,c.Width,74,active?Mint:Rule,10);
+            c.Fill(0,y,c.Width,74,Panel,10);c.Edge(0,y,c.Width,74,active?Mint:Rule,10);
             c.Text(catalog.Name(n.Item),16,y+22,21,c.Width-176,Ink,true);
             c.Text($"{n.Held}/{n.Total} reserved   ·   {n.Planned} planned   ·   {n.Route}",16,y+52,18,c.Width-62,Silver);
             c.Text(n.Short==0?"Covered":$"{n.Short:N0} short",c.Width-171,y+23,20,151,n.Short>0?Gold:Mint,align:1);

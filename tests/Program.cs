@@ -14,6 +14,36 @@ var settings=new Settings();
 using var f=Demo.Create(settings);
 var j=f.Book!;
 var b=f.catalog;
+var restock=new RestockRule{Item=1001,Minimum=8,Target=25};
+Require(restock.Confirm && !restock.Enabled && restock.Queue(b,2)==null,"disabled restock and confirmation defaults");
+restock.Enabled=true;
+Require(restock.Queue(b,8)==null && restock.Queue(b,7) is {Recipe:1,Quantity:18,RequireHq:true},"trigger only below minimum and preserve HQ");
+restock.Craft=false;
+Require(restock.Queue(b,7)==null,"disallow craft acquisition");
+restock.Item=1007;b.GatheringSource(1007,"Alumen",16,10,false);
+Require(restock.Queue(b,3) is {Quantity:22,Maintain:false,RequireHq:false},"normal gathering needs a fixed quantity");
+var source=new Wish{Item=1007,Currency=1,When=Trigger.Material,Enabled=true,Spent=25};
+restock.Gather=false;restock.Buy=true;restock.Limit=100;restock.Reserve=50;
+Require(!restock.Approves(source,8,200,10,30) && !restock.Approves(source,5,200,21,60) &&
+    !restock.Approves(source,5,124,20,75) && !restock.Approves(source,5,200,20,76) &&
+    restock.Approves(source,5,125,20,75),"latest stock, upper target, budget, reserve");
+var former=JsonConvert.DeserializeObject<Journal>("{}")!;
+Require(former.Restocks.Count==0 && former.Fare==-1,"upgrade defaults preserve existing users");
+former.Restocks.Add(restock);
+Require(JsonConvert.DeserializeObject<Journal>(JsonConvert.SerializeObject(former))!.Restocks.Single().Reserve==50,"maintenance settings round trip");
+var work=new Journal{Orders=[new(){Recipe=1,Quantity=1},new(){Recipe=1,Quantity=1}]};
+var projectionStock=new Stock{Condition=100,Bags=new(){[1002]=6,[1003]=3,[2]=12}};
+Require(Projection.Maximum(b,work,projectionStock,Plan.Build(b,work,projectionStock,true),Plan.Build(b,work,projectionStock))==2,"maximum excludes units reserved for later orders");
+work.Sources[1002]=new(){Keep=2};
+Require(Projection.Maximum(b,work,projectionStock,Plan.Build(b,work,projectionStock,true),Plan.Build(b,work,projectionStock))==1,"maximum respects keep quantity");
+work.History.Add(new(){Recipe=1,Complete=true,CraftSeconds=80,Crafts=4,At=DateTimeOffset.UnixEpoch,End=DateTimeOffset.UnixEpoch.AddSeconds(90)});
+work.History.Add(new(){Recipe=1,Complete=false,CraftSeconds=1200,Crafts=1,At=DateTimeOffset.UnixEpoch,End=DateTimeOffset.UnixEpoch.AddSeconds(1200)});
+Require(Projection.Average(work,1,false)==20 && Projection.Average(work,2,false)==45,"successful history informs recipe estimates");
+var quote=new SentinelWorkshop.Comparison([new(1,13,1,"A"),new(1,26,3,"B"),new(2,4,1,"C")],-1,"");
+Require(quote.BestGil(1)?.Seller=="A" && quote.BestGil(3)?.Seller=="B" && quote.BestGil(3)?.Price(5)==52,"whole vendor bundles by currency");
+NativeSite Site(uint zone)=>new(1,zone,16,10,"",[],[]);
+Require(Projection.Cluster([new(1){Short=1},new(2){Short=1},new(3){Short=1},new(4){Short=1}],
+   new(){[1]=[Site(2)],[2]=[Site(3)],[3]=[Site(4)],[4]=[Site(3)]},4).Select(n=>n.Item).SequenceEqual(new uint[]{3,2,4,1}),"select local zone then cluster");
 j.Orders.Clear();
 j.Sources[1004].Keep=0;
 j.Add(new(){Recipe=1,Quantity=100});

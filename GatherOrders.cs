@@ -118,6 +118,7 @@ internal sealed partial class Feature
     // Reopening the queue after moving a stack must neither erase nor invent gains.
     private void CreditOrdinary(Journal j,int gain)
     {
+        j.LifetimeGathered+=gain;
         if (j.Orders.FirstOrDefault() is not {} order || session?.Order!=order.Id ||
             !catalog.All.TryGetValue(order.Recipe,out var item)) return;
         if (GatherOrder.Credit(order,item,gain)) Changed();
@@ -129,7 +130,7 @@ internal sealed partial class Feature
             order.Farm!=null || session==null || session.Order!=order.Id ||
             catalog.All.GetValueOrDefault(order.Recipe) is not {Gathered:true,Collectable:false}) return;
         var bags=framework?.IsInFrameworkUpdateThread==true ? ReadStock()??stock : stock;
-        gatherBatch.Observe(bags,out int gain);
+        gatherBatch.Observe(bags,out int gain,GatherGain);
         if (gain<=0) return;
         session.Gathered+=gain;
         CreditOrdinary(j,gain);

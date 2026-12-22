@@ -52,7 +52,7 @@ internal sealed class GatherBatch
         items=targets.Select(x=>new{itemId=x.Key,quantity=x.Value.Goal})
     });
 
-    internal bool Observe(Stock stock,out int gain)
+    internal bool Observe(Stock stock,out int gain,Action<uint,int>? observe=null)
     {
         gain=0;
         bool met=targets.Count>0;
@@ -61,7 +61,9 @@ internal sealed class GatherBatch
             int count=stock.Count(item);
             if (count>target.Previous)
             {
-                gain+=FarmGuard.Increase(count,target.Previous,target.Goal);
+                var increase=FarmGuard.Increase(count,target.Previous,target.Goal);
+                gain+=increase;
+                if(increase>0 && increase==count-target.Previous)observe?.Invoke(item,increase);
                 targets[item]=(count,target.Goal);
             }
             if (!FarmGuard.Complete(count,target.Goal)) met=false;
@@ -205,7 +207,7 @@ internal sealed partial class Feature
             runId=null;
             stock=fresh; dirty=true;
         }
-        bool met=gatherBatch.Observe(stock,out int gain);
+        bool met=gatherBatch.Observe(stock,out int gain,GatherGain);
         if (gain>0) { session!.Gathered+=gain; CreditOrdinary(j,gain); progressAt=now; SaveSoon(); }
         var order=j.Orders[0];
         var farm=j.Farms.Find(f=>f.Id==order.Farm);

@@ -68,9 +68,11 @@ internal sealed partial class CraftEngine : IDisposable
     internal string Rotation => rotationName;
     internal bool Busy => active;
     internal bool Synthesizing => sent;
+    internal SynthesisFrame? Observed { get; private set; }
 
     internal void Stop()
     {
+        Observed=null;
         if (source != null)
         {
             source.Cancel();

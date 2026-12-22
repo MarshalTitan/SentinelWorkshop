@@ -83,6 +83,7 @@ internal sealed partial class Feature : IDisposable
         if (framework != null) framework.Update += Update;
         if (inventory != null) inventory.InventoryChangedRaw += InventoryChanged;
         if (pi == null || data == null) return;
+        ConnectPlanning(pi);
         var workflow=new WorkflowPort(pi,"SentinelWorkshop",Workflow,Control);
         detach+=workflow.Dispose;
         signals=new(pi,SentinelCore.Diagnostics.SignalSource.Workshop);

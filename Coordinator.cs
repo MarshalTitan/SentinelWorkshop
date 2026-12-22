@@ -167,7 +167,11 @@ internal sealed partial class Feature
     private void BeginSession(Journal j, Order o, Formula r)
     {
         o.Began ??= Clock();
-        session = new(){ At=Clock(), End=Clock(), Order=o.Id, Name=r.Name };
+        var forecast=Plan.Build(catalog,j,stock,true);
+        var duration=Projection.Time(catalog,j,forecast,stock,true);
+        session = new(){ At=Clock(), End=Clock(), Order=o.Id, Name=r.Name, Recipe=r.Id,
+            ExpectedCrafts=forecast.Crafts,EstimatedSeconds=duration.Crafts+duration.Gathering,
+            PredictedCost=VendorCost(forecast) };
         j.History.Insert(0,session);
         if (j.History.Count>500) j.History.RemoveRange(500,j.History.Count-500);
         capRisk=false; attempts=0; progressAt=Environment.TickCount64; alternate=false;
@@ -206,7 +210,8 @@ internal sealed partial class Feature
     }
     private void FinishOrder(Journal j, Order o, string reason)
     {
-        if (session!=null) { session.Outcome=reason; session.End=Clock(); session=null; }
+        if (session!=null) { session.Complete=true;session.Outcome=reason; session.End=Clock(); session=null; }
+        signals?.Emit(SignalKind.Milestone,1);
         j.Orders.Remove(o);
         lease.Release();
         if (j.Orders.Count==0 || automaticOrder || j.Farms.Any(f=>f.Id==j.Orders[0].Farm && f.AutoDeliver)) Stop(reason);
@@ -286,7 +291,7 @@ internal sealed partial class Feature
             }
             stockMissingAt=0;
             bool changed=dirty || stock.Bags.Count!=state.Bags.Count || state.Bags.Any(p=>stock.Count(p.Key)!=p.Value);
-            stock=state;
+            stock=state;observedAt=now;
             if (changed || running) { preview=null; Recalculate(j); }
         }
         if (j.Pending!=null)
@@ -295,7 +300,7 @@ internal sealed partial class Feature
             Poll(j,now);
             return;
         }
-        if (!running) return;
+        if (!running) { Maintain(j,now);return; }
         if (client!.IsPvP || condition![BoundByDuty] || condition[BoundByDuty56] || condition[BoundByDuty95] || objects.LocalPlayer.IsDead)
         { Stop("Unavailable while dead, in PvP or in a duty."); return; }
         if (j.Orders.FirstOrDefault() is not {} order || !catalog.All.TryGetValue(order.Recipe,out var formula)
@@ -449,6 +454,8 @@ internal sealed partial class Feature
         var yield = step.Recipe.Collectable?step.Recipe.Yield:1;
         if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0),yield)) {Stop("Insufficient room for this synthesis.");return;}
         craftGoal=CraftGoal.For(order,step,j.Craft,farm?.Tier??0,deliveryEnabled?deliveryTier:0);
+        baseline.Clear();craftStarted=now;
+        foreach(var part in step.Recipe.Parts)baseline[part.Item]=stock.Count(part.Item);
         craft = step; before=stock.Count(step.Recipe.Item); beforeHq=stock.Hq.GetValueOrDefault(step.Recipe.Item);
         territory=client!.TerritoryType; completedAt=0;
         Craft(j,order,step,now,repeat);
@@ -495,6 +502,8 @@ internal sealed partial class Feature
         { if (now-completedAt>5000) Stop("Output unconfirmed. Reconcile inventory before restarting."); return; }
         int hq=Math.Clamp(stock.Hq.GetValueOrDefault(step.Recipe.Item)-beforeHq,0,made);
         var ok = craftGoal.Accepts(made,hq);
+        CountMaterials(session!,step.Recipe,made,now);
+        j.LifetimeCrafts++;
         session!.Crafts++; session.Items+=made; session.Hq+=hq;
         if (!step.Final) { session.Intermediate+=made; session.IntermediateHq+=hq; }
         else if (ok) order.Done+=made;

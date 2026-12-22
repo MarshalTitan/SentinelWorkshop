@@ -31,6 +31,12 @@ public sealed record Order
 public sealed record Session
 {
     public Guid Order;
+    public uint Recipe;
+    public bool Complete;
+    public double EstimatedSeconds, CraftSeconds;
+    public long PredictedCost=-1;
+    public int ExpectedCrafts,Unverified;
+    public Dictionary<uint,long> Consumed=[];
     public string Name = "";
     public DateTimeOffset At, End;
     public int Crafts, Intermediate, IntermediateHq, Failed, Hq, Items, Gathered, Retrieved, Drops, Monsters, Collectables, Purchases;
