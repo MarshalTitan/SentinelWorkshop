@@ -92,6 +92,19 @@ def validate(libraries):
         return info
 
 
+def normalize():
+    # A fresh archive removes varying file order, NTFS timestamps and ZIP metadata.
+    # Keep every byte of the original files including the managed digest and notices.
+    temporary = installer.with_suffix(".normalized")
+    with zipfile.ZipFile(installer) as old, zipfile.ZipFile(temporary, "w") as output:
+        for member in sorted(old.namelist()):
+            entry = zipfile.ZipInfo(member.replace(chr(92), "/"), date_time=(2000,1,1,0,0,0))
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            output.writestr(entry, old.read(member), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    temporary.replace(installer)
+
+
 def publish(info):
     if "distribute@7b2dde20cd60ee1a5ec2915f8526557eee937c91" in Path(".github/workflows/release.yml").read_text():
         raise ValueError("Pin the central action to a commit with this plugin registered before uploading")
@@ -123,6 +136,12 @@ if __name__ == "__main__":
     mode, = sys.argv[1:]
     libs = packages(mode in ("prepare", "publish"))
     if mode == "check":
+        validate(libs)
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"]).strip()
+        with zipfile.ZipFile(installer) as package:
+            if not re.fullmatch(b"[a-f0-9]{40}", commit) or commit not in package.read(name + ".dll"):
+                raise ValueError("Missing source revision")
+        normalize()
         validate(libs)
         if "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
