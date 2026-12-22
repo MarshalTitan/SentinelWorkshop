@@ -1,5 +1,11 @@
 # Sentinel Workshop
 
+## Install or update
+
+In **Dalamud Settings → Experimental → Custom Plugin Repositories**, add `https://raw.githubusercontent.com/MarshalTitan/Sentinel/main/repo.json` once and save. Open `/xlplugins`, search for **Sentinel Workshop** and choose **Install** or **Update**. The package includes its SentinelCore libraries.
+
+To rebuild an installed version, open the [release tags](https://github.com/MarshalTitan/SentinelWorkshop/tags) and check out `v` followed by the four-part version shown in Dalamud. Use the dependency files and [validation workflow](.github/workflows/release.yml) from that tag.
+
 ## Version 0.2.0.0
 
 Queue your recipes and use **Review costs** or `/sworkshop costs` before starting. Refresh quotes after changing the queue or stock. Workshop checks the first 128 distinct results and ingredients with Inventory and Exchange. Open Inventory and Exchange first if a lookup returns unknown. Prices entered in Inventory and total expected teleport gil are estimates. Set the trip to zero only for a free trip. The cash estimate uses the cheapest simple gil bundle for each Exchange input, does not establish vendor access and excludes fees, labor and carried materials. The actual purchase line uses confirmed shopping receipts.
