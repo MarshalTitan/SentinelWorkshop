@@ -6,7 +6,9 @@ In **Dalamud Settings → Experimental → Custom Plugin Repositories**, add `ht
 
 To rebuild an installed version, open the [release tags](https://github.com/MarshalTitan/SentinelWorkshop/tags) and check out `v` followed by the four-part version shown in Dalamud. Use the dependency files and [validation workflow](.github/workflows/release.yml) from that tag.
 
-## Version 0.2.0.0
+## Version 0.2.0.1
+
+The release now requires two independent builds to produce identical installers. The solver uses reproducible Windows linking and the managed plugin still verifies its SHA-256 before execution. Order behavior, preferences and existing queues are unchanged.
 
 Queue your recipes and use **Review costs** or `/sworkshop costs` before starting. Refresh quotes after changing the queue or stock. Workshop checks the first 128 distinct results and ingredients with Inventory and Exchange. Open Inventory and Exchange first if a lookup returns unknown. Prices entered in Inventory and total expected teleport gil are estimates. Set the trip to zero only for a free trip. The cash estimate uses the cheapest simple gil bundle for each Exchange input, does not establish vendor access and excludes fees, labor and carried materials. The actual purchase line uses confirmed shopping receipts.
 
@@ -122,7 +124,7 @@ After interruption, open **Shopping lists** and check the outstanding transactio
 
 ## Development and validation
 
-Build on Windows x64 with current Dalamud API 15 developer files, .NET 10, Python 3.12 and Rust 1.94.0. Run the same commands as the pinned release workflow.
+Use a clean Windows x64 Git checkout with .NET SDK 11.0.101, the .NET 10 targeting pack and runtime from SDK 10.0.405, Python 3.12, MSVC and Rust 1.94.0. The [workflow](.github/workflows/release.yml) downloads and verifies the [pinned API 15 archive](https://raw.githubusercontent.com/goatcorp/dalamud-distrib/def51a4c46309bc091803ca4b83df5154387699c/latest.zip). Unpack those references into a fresh directory, set DALAMUD_HOME to that location and use the commands below. The check normalizes ZIP metadata and verifies the embedded Git revision. The final package is `bin/Release/SentinelWorkshop/latest.zip`.
 
 ```powershell
 python .github/package.py prepare

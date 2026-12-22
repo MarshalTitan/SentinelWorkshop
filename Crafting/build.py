@@ -47,7 +47,14 @@ actions.write_bytes((before + notice + marker + body + end + after).encode("utf-
 (work/"src").mkdir(exist_ok=True)
 for source,target in [("Worker.toml","Cargo.toml"),("Worker.lock","Cargo.lock"),("worker.rs","src/main.rs")]:
     shutil.copyfile(base/source, work/target)
-subprocess.run(["cargo","build","--release","--locked"],cwd=work,check=True)
+# Stable worker bytes are required because the managed plugin checks this digest.
+build_env = os.environ.copy()
+if os.name == "nt":
+    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home()/".cargo")).resolve()
+    flags = ["-Clink-arg=/Brepro", "--remap-path-prefix="+str(cargo_home)+"=/cargo",
+             "--remap-path-prefix="+str(work.resolve())+"=/solver"]
+    build_env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+subprocess.run(["cargo","build","--release","--locked"],cwd=work,check=True,env=build_env)
 exe = out/"SentinelSolver.exe"
 shutil.copy2(work/"target"/"release"/("sentinel-solver.exe" if os.name=="nt" else "sentinel-solver"),exe)
 licenses = ["Sentinel Workshop uses the Raphael 0.29.3 solver and simulator.",
