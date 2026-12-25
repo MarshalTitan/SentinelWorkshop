@@ -4,7 +4,7 @@
     "Name": "Sentinel Workshop",
     "InternalName": "SentinelWorkshop",
     "AssemblyVersion": "0.2.1.0",
-    "Description": "Plan recursive orders, check material availability and manage crafting sessions. Use /sworkshop to open Sentinel Workshop. Works independently of Sentinel Hub.",
+    "Description": "Plan production, reserve ingredients and manage rotations. MappingTheRealm 2.0+ now handles built-in gathering, local monster approaches and travel from the plaza to the appraiser and scrip vendor. Keep Lifestream for inn and teleport shortcuts. GatherBuddy Reborn retains its own requirements. Existing order and shopping approvals still apply.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/MarshalTitan/SentinelWorkshop",
     "Tags": [
