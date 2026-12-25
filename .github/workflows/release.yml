@@ -33,8 +33,9 @@ jobs:
         run: |
           $dest = "$env:AppData\XIVLauncher\addon\Hooks\dev"
           New-Item -ItemType Directory -Path $dest -Force | Out-Null
-          Invoke-WebRequest 'https://raw.githubusercontent.com/goatcorp/dalamud-distrib/def51a4c46309bc091803ca4b83df5154387699c/latest.zip' -OutFile "$env:RUNNER_TEMP/dev.zip"
-          if ((Get-FileHash "$env:RUNNER_TEMP/dev.zip").Hash -ne 'e91ca4fc52599221dd754f54c9c965b17ca8329479047b7da75f44082cdcea96') { throw 'API archive mismatch' }
+          Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 10 'https://raw.githubusercontent.com/goatcorp/dalamud-distrib/ab5a79e4759de309924415f2c11ebb7a3f870793/latest.zip' -OutFile "$env:RUNNER_TEMP/dev.zip"
+          # API 15.0.5.0. Match the blob of the pinned upstream commit before extraction.
+          if ((git hash-object --no-filters "$env:RUNNER_TEMP/dev.zip") -ne 'e0e7b625ac24775cb48ecad3302ed291f563b208') { throw 'API archive mismatch' }
           Expand-Archive "$env:RUNNER_TEMP/dev.zip" -DestinationPath $dest
           python .github/package.py prepare
       - name: Build pinned Raphael worker and run actual solve and simulation checks
