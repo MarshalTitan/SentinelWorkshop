@@ -83,6 +83,8 @@ internal sealed partial class Feature : IDisposable
         if (framework != null) framework.Update += Update;
         if (inventory != null) inventory.InventoryChangedRaw += InventoryChanged;
         if (pi == null || data == null) return;
+        nav=new(pi,"SentinelWorkshop",()=>client?.TerritoryType??0,()=>objects?.LocalPlayer?.Position,"Production",45);
+        nav.OnControl=NavigationControl;
         ConnectPlanning(pi);
         var workflow=new WorkflowPort(pi,"SentinelWorkshop",Workflow,Control);
         detach+=workflow.Dispose;
@@ -148,6 +150,12 @@ internal sealed partial class Feature : IDisposable
         long ms = Environment.TickCount64;
         try
         {
+            nav?.Tick();
+            if (running && travelHeld && nav!.Blocked)
+            {
+                if (nav.Owns && !nav.Paused) return; // Wait for caller-specific stop before interacting.
+                Stop("Travel suspended. "+nav.Status+" "+nav.Error);
+            }
             var id = Current;
             // A zoning client can lose its local actor and player data briefly.
             // Never issue actions on the cached character during that interval.
@@ -166,6 +174,10 @@ internal sealed partial class Feature : IDisposable
             }
         }
         catch (Exception) { Stop("A game or provider reading failed. Check your state and restart the order."); }
+        finally
+        {
+            if (travelHeld && !InTransit && huntId==0) YieldTravel();
+        }
         if (saveAt != 0 && ms >= saveAt) Flush();
     }
     private void Refresh() => Volatile.Write(ref summary, Book == null ? "Waiting for character" : Describe(Book));
@@ -196,7 +208,7 @@ internal sealed partial class Feature : IDisposable
         if (client != null) client.Logout -= Logout;
         if (inventory != null) inventory.InventoryChangedRaw -= InventoryChanged;
         if (pi != null) pi.ActivePluginsChanged -= OnPlugins;
-        engine?.Dispose(); lease.Dispose(); cancel.Cancel();
+        nav?.Dispose(); engine?.Dispose(); lease.Dispose(); cancel.Cancel();
         if (detach != null) foreach (Action release in detach.GetInvocationList()) try { release(); } catch { }
         Flush();
     }

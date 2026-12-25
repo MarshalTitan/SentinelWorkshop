@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.2.0.2</Version>
+    <Version>0.2.1.0</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Workshop</Name>
     <Punchline>Plan production, reserve ingredients and manage crafting rotations.</Punchline>
-    <Description>Estimate production, compare material sources, review actual usage and maintain stock with recurring rules. Use /sworkshop costs or /sworkshop restock. Existing order and shopping approvals still apply.</Description>
+    <Description>Plan production, reserve ingredients and manage rotations. MappingTheRealm 2.0+ now handles built-in gathering, local monster approaches and travel from the plaza to the appraiser and scrip vendor. Keep Lifestream for inn and teleport shortcuts. GatherBuddy Reborn retains its own requirements. Existing order and shopping approvals still apply.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelWorkshop</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;workshop</Tags>
@@ -23,7 +23,7 @@
     <None Include="obj/solver/dist/Raphael-LICENSES.txt" Link="assets/Raphael-LICENSES.txt" CopyToOutputDirectory="PreserveNewest" Condition="Exists('obj/solver/dist/Raphael-LICENSES.txt')" />
     <InternalsVisibleTo Include="Tests" />
     <None Include="assets/icon.png" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.9.2]" />
-    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.9.2]" />
+    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.10.0]" />
+    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.10.0]" />
   </ItemGroup>
 </Project>

@@ -13,6 +13,42 @@ namespace SentinelWorkshop;
 internal sealed partial class Feature
 {
     private readonly SentinelActivityLease lease = new("SentinelWorkshop");
+    private readonly SentinelCore.Navigation.MtrNavigation nav=null!;
+    private bool travelHeld,travelPaused;
+
+    // A single lease covers teleport, local approach and arrival verification.
+    // Returning to synthesis or stock checks releases it even on early returns.
+    private bool ReserveTravel(string workflow)
+    {
+        if (lease.IsHeld && !nav.Blocked && !nav.Busy && nav.Reserve(workflow))
+        {
+            travelHeld=true;
+            return true;
+        }
+        Stop("Travel unavailable. Check active routes. "+nav.Status);
+        return false;
+    }
+
+    private void YieldTravel()
+    {
+        if (!travelHeld) return;
+        travelHeld=false;
+        nav.Stop();
+        nav.Release();
+    }
+
+    private void NavigationControl(string command)
+    {
+        if (disposed) return;
+        if (travelHeld && running && command is "pause" or "stop" or "cancel" or "failed")
+        {
+            Stop(command=="pause" && nav.Error.Length==0 ? "Paused" : "Navigation stopped. "+nav.Status+" "+nav.Error);
+            travelPaused=command=="pause";
+        }
+        else if (command is "resume" or "retry" && travelPaused && Live && Book is {} journal &&
+                 journal.Orders.FirstOrDefault() is {} first && (first.Id==suspended || first.Id==interrupted))
+            Start(journal,resumeAutomation);
+    }
     private CraftEngine? engine;
     private Session? session;
     private bool running, repairHold, traveling, alternate, confirmedIdle;
@@ -149,10 +185,12 @@ internal sealed partial class Feature
         bool deliver=DeliveryPlan.Enabled(first,row,farm,automate);
         if (!deliver && first.Delivering && !first.KeepCollectables)
         { Tell("Resume the delivery with Gather + craft or select Keep in bags.");return; }
-        if (deliver && (!Loaded("SentinelExchange") || !Loaded("Lifestream") || !Loaded("vnavmesh")))
-        { Tell("Auto turn-ins need Exchange, Lifestream and vnavmesh. Select Keep in bags to craft alone.");return; }
+        if (deliver && (!Loaded("SentinelExchange") || !Loaded("Lifestream") || !nav.Compatible))
+        { Tell("Auto turn-ins need Exchange, Lifestream and MappingTheRealm 2.0+. Select Keep in bags to craft alone.");return; }
         if (deliver && (first.RequireHq || first.Maintain))
         { Tell("Turn-ins need fixed quantities and collectability instead of HQ.");return; }
+        nav.Reset();
+        travelPaused=false;
         ResetDelivery();
         deliveryEnabled=deliver;
         automaticOrder=automate || deliver;
@@ -198,7 +236,10 @@ internal sealed partial class Feature
         ResetDelivery();
         try { CancelGather(); } catch { }
         try { CancelHunt(); } catch { }
-        try { if (traveling && Gate<bool>("Lifestream.IsBusy")) Do("Lifestream.Abort"); } catch { }
+        // IsBusy alone cannot prove the current inn shortcut is ours.
+        // Never abort an unrelated Lifestream task through its global channel.
+        if (traveling) text+=" Check Lifestream for any remaining inn travel.";
+        YieldTravel();
         if (session != null) { session.Outcome=text; session.End=Clock(); }
         session=null; moving=null; traveling=false; runId=null; craft=null;
         lease.Release();
@@ -466,6 +507,7 @@ internal sealed partial class Feature
         try
         {
             if (Gate<bool>("Lifestream.IsBusy")) { Stop("Lifestream is busy."); return; }
+            if (!ReserveTravel("Inn travel")) return;
             pi!.GetIpcSubscriber<int?,object>("Lifestream.EnqueueLocalInnShortcut").InvokeAction(inn==0?null:inn-1);
             traveling=true; trip.Start(inn,now); Status("Traveling to inn · "+InnNames[inn]);
         }

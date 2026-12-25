@@ -27,11 +27,18 @@ internal static class TripTests
         Check(Feature.DeskOption(false,[(0,721585)])==0,"recognize the verified appraiser menu");
         Check(Feature.DeskOption(false,[])==-1 && Feature.DeskOption(true,new (int,uint)[33])==-1,"selector bounds");
 
+        Check(Feature.FlyToNode(false,true,true,true,50,null),"unknown landing support keeps a valid flight route");
+        Check(!Feature.FlyToNode(false,true,true,true,50,false),"known unsafe landing selects ground");
+        Check(!Feature.FlyToNode(false,true,true,false,50,true),"ground mesh only");
+        Check(!Feature.FlyToNode(false,false,true,true,50,true),"no mount");
+        Check(!Feature.FlyToNode(false,true,true,true,45,true),"short approach stays grounded");
+        Check(Feature.FlyToNode(true,true,true,true,5,true),"avoid switching to ground in the air");
+
         var desk=new Vector3(50.3443f,31.1418f,-737.427f);
         var near=desk+new Vector3(0,0,2);
         var start=desk+new Vector3(30,0,20);
         var corner=desk+new Vector3(0,0,20);
-        Check(Feature.ValidDeskPath(start,desk,[corner,near]),"bounded vnavmesh approach");
+        Check(Feature.ValidDeskPath(start,desk,[corner,near]),"bounded MappingTheRealm approach");
         Check(!Feature.ValidDeskPath(start,desk,null) && !Feature.ValidDeskPath(start,desk,[]),"no ground route");
         Check(!Feature.ValidDeskPath(start,desk,[corner]),"incomplete route");
         Check(!Feature.ValidDeskPath(start,desk,[near+Vector3.UnitY*4]),"wrong floor");

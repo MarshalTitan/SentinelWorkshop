@@ -62,8 +62,8 @@ internal sealed partial class Feature
         }
         return length<350;
     }
-    // vnavmesh consumes the head of the submitted list as it walks.
-    internal static bool OwnsDeskPath(List<Vector3>? requested, List<Vector3>? current)
+    // Verify that Core still tracks a suffix of our validated path to the selected desk.
+    internal static bool OwnsDeskPath(List<Vector3>? requested, IReadOnlyList<Vector3>? current)
     {
         if (requested==null || current is not {Count:>0} || current.Count>requested.Count) return false;
         int start=requested.Count-current.Count;
@@ -100,8 +100,8 @@ internal sealed partial class Feature
     private unsafe void BeginAppraiserTrip(long now,bool buying=false)
     {
         if (ToAppraiser) return;
-        if (!Live || !lease.IsHeld || !Loaded("Lifestream") || !Loaded("vnavmesh") || !Loaded("SentinelExchange"))
-        { Stop("Appraisals need Sentinel Exchange, Lifestream and vnavmesh."); return; }
+        if (!Live || !lease.IsHeld || !Loaded("Lifestream") || !nav.Compatible || !Loaded("SentinelExchange"))
+        { Stop("Appraisals need Sentinel Exchange, Lifestream and MappingTheRealm 2.0+."); return; }
         if (QuestManager.Instance()==null || !QuestManager.IsQuestComplete(67631u))
         { Stop("Complete Inscrutable Tastes to unlock appraisals at Revenant’s Toll."); return; }
         buyingAtDesk=buying;
@@ -112,6 +112,7 @@ internal sealed partial class Feature
             (buying ? data.GetExcelSheet<PreHandler>().GetRowOrDefault(ScripHandler)?.Target.RowId!=ScripStore :
                 data.GetExcelSheet<CustomTalk>().GetRowOrDefault(AppraiserTalk)?.SpecialLinks.RowId!=AppraiserShop))
         { Stop("The Revenant’s Toll shop or location changed. Check game data."); return; }
+        if (!ReserveTravel(buying ? "Scrip vendor" : "Collectable appraiser")) return;
         deskPosition=new(location.X,location.Y,location.Z);
         deskStage=DeskStage.Start;
         deskLimit=now+20000; deskNext=now;
@@ -120,16 +121,25 @@ internal sealed partial class Feature
         Status("Preparing travel · "+DeskName);
     }
 
+    private CancellationTokenSource? deskQuery;
+
+    private void CancelDeskQuery()
+    {
+        deskQuery?.Cancel();
+        deskQuery?.Dispose();
+        deskQuery=null;
+        deskPath=null;
+    }
+
     private void CancelAppraiserTrip()
     {
         deskStage=DeskStage.Idle;
         departingActor=0;
-        // A pending path computation does not issue movement. Ignore its result after Stop.
-        deskPath=null;
+        CancelDeskQuery();
         var walk=deskWalk;
         deskWalk=null;
-        if (walk!=null && Loaded("vnavmesh") && OwnsDeskPath(walk,Gate<List<Vector3>>("vnavmesh.Path.ListWaypoints")))
-            Do("vnavmesh.Path.Stop");
+        if (walk!=null && nav.Owns && OwnsDeskPath(walk,nav.Waypoints))
+            nav.Stop();
     }
 
     private static unsafe bool HasTollTeleport()
@@ -145,7 +155,7 @@ internal sealed partial class Feature
     private unsafe void CheckAppraiserTrip(long now)
     {
         if (!ToAppraiser || now<deskNext) return;
-        if (!Live || !lease.IsHeld || !Loaded("Lifestream") || !Loaded("vnavmesh") || !Loaded("SentinelExchange") ||
+        if (!Live || !lease.IsHeld || !Loaded("Lifestream") || !nav.Compatible || !Loaded("SentinelExchange") ||
             condition![InCombat] || condition[InFlight] || condition[Crafting] || condition[PreparingToCraft])
         { Stop("Exchange travel interrupted. Check plugins and character state."); return; }
         if (now>=deskLimit) { Stop(DeskName+" timed out. Check travel, access and open menus."); return; }
@@ -176,8 +186,8 @@ internal sealed partial class Feature
         if (Gate<bool>("Lifestream.IsBusy")) { Stop("Another Lifestream request interrupted Exchange travel."); return; }
         if (deskStage==DeskStage.Start)
         {
-            if (Gate<bool>("vnavmesh.Path.IsRunning") || Gate<bool>("vnavmesh.SimpleMove.PathfindInProgress"))
-            { Stop("Another route is active in vnavmesh."); return; }
+            if (nav.Busy)
+            { Stop("Another route is active in MappingTheRealm."); return; }
             if (zone!=MorDhona || Vector3.Distance(me.Position,deskPosition)>150)
             {
                 var am=ActionManager.Instance();
@@ -209,20 +219,20 @@ internal sealed partial class Feature
 
     private unsafe void ApproachDesk(Vector3 position,long now)
     {
-        bool movingNow=Gate<bool>("vnavmesh.Path.IsRunning");
-        if (Gate<bool>("vnavmesh.SimpleMove.PathfindInProgress") || movingNow && !OwnsDeskPath(deskWalk,Gate<List<Vector3>>("vnavmesh.Path.ListWaypoints")))
+        bool movingNow=nav.Owns;
+        if (nav.Busy && !movingNow || movingNow && !OwnsDeskPath(deskWalk,nav.Waypoints))
         { Stop("Another route has taken over navigation."); return; }
         if (Vector3.Distance(position,deskPosition)<=5f && NearbyDesk(DeskNpc) is {IsTargetable:true} npc &&
             Vector3.Distance(position,npc.Position)<=3.8f)
         {
             if (movingNow)
             {
-                Do("vnavmesh.Path.Stop"); deskWalk=null; deskNext=now+450;
+                nav.Stop(); deskWalk=null; deskNext=now+450;
                 return;
             }
             var target=TargetSystem.Instance();
             if (target==null) return;
-            deskPath=null; deskWalk=null;
+            CancelDeskQuery(); deskWalk=null;
             var obj=(NativeObject*)npc.Address;
             target->SetHardTarget(obj);
             target->InteractWithObject(obj,true);
@@ -233,20 +243,20 @@ internal sealed partial class Feature
         if (movingNow) return;
         if (Vector3.Distance(position,deskPosition)<=3.8f) { Status("Waiting for "+DeskName); return; }
         if (deskWalk!=null) { Stop("Navigation stopped outside interaction range."); return; }
-        if (!Gate<bool>("vnavmesh.Nav.IsReady")) { Status("Waiting for the Mor Dhona navigation mesh."); return; }
+        if (!nav.IsReady) { Status("Mor Dhona · "+nav.Status); deskNext=now+600; return; }
         if (deskPath==null)
         {
             requestedFrom=position;
-            deskPath=pi!.GetIpcSubscriber<Vector3,Vector3,bool,float,Task<List<Vector3>>>("vnavmesh.Nav.PathfindWithTolerance")
-                .InvokeFunc(position,deskPosition,false,2f);
+            deskQuery=new(TimeSpan.FromSeconds(18));
+            deskPath=nav.Calculate(position,deskPosition,false,deskQuery.Token,2f);
             return;
         }
         if (!deskPath.IsCompleted) return;
         if (Vector3.Distance(requestedFrom,position)>3f || !deskPath.IsCompletedSuccessfully || !ValidDeskPath(position,deskPosition,deskPath.Result))
         { Stop("No verified ground route to "+DeskName+"."); return; }
         var path=deskPath.Result;
-        deskPath=null; deskWalk=path;
-        pi!.GetIpcSubscriber<List<Vector3>,bool,object>("vnavmesh.Path.MoveTo").InvokeAction(path,false);
+        CancelDeskQuery(); deskWalk=path;
+        if (!nav.Follow(path,false)) { Stop(DeskName+" route rejected. "+nav.Status); return; }
         deskNext=now+350;
     }
 

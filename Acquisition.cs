@@ -152,6 +152,7 @@ internal sealed partial class Feature
                 gatherHint="No GatherBuddy route. Check Materials.";
                 return false;
             }
+            if (!ReserveTravel("GatherBuddy Reborn")) return true;
             var reply=JObject.Parse(Gate<string,string>("GatherBuddyReborn.AutoGather.StartList",gatherBatch.Request()));
             if (GatherBatch.StartError(reply,out runId) is {} error)
             { Stop("GatherBuddy · "+Clean(error,100)); return true; }
@@ -247,13 +248,15 @@ internal sealed partial class Feature
         skills=j.Actions.Split([',',' '],StringSplitOptions.RemoveEmptyEntries).Select(x=>uint.TryParse(x,out var id)?id:0).ToArray();
         if (skills.Length is 0 or >12 || skills.Any(x=>x==0 || data!.GetExcelSheet<GameAction>().GetRowOrDefault(x) is not { CanTargetHostile:true, IsPvP:false }))
         { Stop("Enter up to 12 valid hostile PvE actions in priority order."); return; }
+        if (j.Approach && !nav.Compatible) { Stop("Enable MappingTheRealm for approaches. "+nav.Status); return; }
+        if (j.Approach && !ReserveTravel("Material hunt")) return;
         huntName=monster; huntId=n.Item; huntMap=client!.MapId; huntAt=now; huntNext=0;
         huntPrev=stock.Count(huntId); huntTarget=checked(huntPrev+n.Short); attempts=0; mobId=0;
         greenSent=false; stanceSet=false; walking=false;
     }
     private void StopWalking()
     {
-        if (walking) { walking=false; Do("vnavmesh.Path.Stop"); }
+        if (walking) { walking=false; nav.Stop(); }
     }
     private void CancelHunt()
     {
@@ -329,10 +332,10 @@ internal sealed partial class Feature
         {
             if (!j.Approach) { Status("Approach the selected monster."); return; }
             if (walking) { if (now-approachAt>18000) Stop("Target unreachable."); return; }
-            if (!Gate<bool>("vnavmesh.Nav.IsReady") || Gate<bool>("vnavmesh.Path.IsRunning") || Gate<bool>("vnavmesh.SimpleMove.PathfindInProgress"))
-            { Stop("Navigation unavailable or in use."); return; }
-            walking=pi!.GetIpcSubscriber<Vector3,bool,float,bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo")
-                .InvokeFunc(mob.Position,false,Math.Max(1,range-1+mob.HitboxRadius));
+            if (local.IsCasting) return;
+            if (!travelHeld || nav.Busy || !nav.Compatible) { Stop("Approach unavailable. "+nav.Status); return; }
+            if (!nav.IsReady) { Status(nav.Status); huntNext=now+900; return; }
+            walking=nav.MoveClose(mob.Position,false,Math.Max(1,range-1+mob.HitboxRadius));
             approachAt=now;
             if (!walking) Stop("No ground route to the target.");
             return;

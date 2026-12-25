@@ -25,7 +25,7 @@ internal sealed partial class Feature
     {
         Heading(c,Pages[page].Label,page switch
         {
-            4 => "Built-in routes use saved Miner and Botanist gearsets, vnavmesh and Lifestream.",
+            4 => "Built-in routes use saved Miner and Botanist gearsets, MappingTheRealm and Lifestream.",
             10 => "Open a saddlebag or select a retainer at a bell to verify contents.",
             _ => all.Error!=""?all.Error:"All orders   ·   Each held item is reserved only once."
         });
@@ -176,7 +176,7 @@ internal sealed partial class Feature
         if(!editable) {Hint(c,y+24,j.Last,Mint);End(c,y+85);return;}
         var box=Card(c,y,660,"Combat and companion",ObsidianIcon.Target);
         Switch(box,74,"Allow local combat for selected materials",ref j.AutoHunt);
-        Switch(box,122,"Approach nearby targets with vnavmesh",ref j.Approach);
+        Switch(box,122,"Approach nearby targets with MappingTheRealm",ref j.Approach);
         Number(box,172,"Combat job ID",ref j.CombatJob,1,99);
         int gear=j.Gearsets.GetValueOrDefault((uint)j.CombatJob);
         if(Number(box,222,"Gearset · 0 manual",ref gear,0,100)) j.Gearsets[(uint)j.CombatJob]=gear;
@@ -235,6 +235,10 @@ internal sealed partial class Feature
             if (c.Button("restore-artisan","Restore Artisan",14,y,210,44,color:Mint)) ToggleArtisan(true);
             y+=60;
         }
+        if (c.Button("mtr-copy","Copy Puni.sh repo",14,y,210,40,color:Mint))
+            ImGui.SetClipboardText(SentinelCore.Navigation.MtrNavigation.Repository);
+        if (c.Button("mtr-test","Test MTR",238,y,150,40)) nav?.Refresh();
+        y+=49;
         c.Cursor(0,y);
         var order=j.Orders.FirstOrDefault();
         var route=ProductionRoute.For(j,automaticOrder);
@@ -249,13 +253,21 @@ internal sealed partial class Feature
             ("SentinelExchange",deliveryEnabled || order?.Farm!=null || j.BuyMaterials && plan.Needs.Values.Any(x=>x.Route==Route.Exchange),"Scrip shopping and collectable turn-ins. Automatic trips need Exchange 0.1.0.1 or later."),
             ("GatherBuddyReborn",fallback,j.GatheringProvider==1?"Built-in only. GatherBuddy will not start.":"Optional for ordinary nodes. Handles fishing, timed nodes and gathered collectables."),
             ("Lifestream",deliveryEnabled || gathering || route.Inn && order!=null && !AtInn,"Travel to gathering areas, inn rooms and Revenant’s Toll. Teleport fees apply."),
-            ("vnavmesh",deliveryEnabled || gathering || j.AutoHunt && j.Approach,"Gathering, local monster approaches and travel to the appraiser and scrip vendor."),
+            ("MappingTheRealm",deliveryEnabled || gathering && j.GatheringProvider!=2 || j.AutoHunt && j.Approach,
+                "Puni.sh · MTR 2.0+ for built-in gathering, local monster approaches, appraisal and scrip trips."),
+            ("vnavmesh",false,"Only GatherBuddy Reborn may need this for external automatic gathering."),
             ("SentinelAtlas",false,"Find an ingredient or explore a territory."),
             ("Artisan",false,"Separate crafting provider. Disable before automatic crafting.")
         };
         foreach(var (id,required,hint) in peers)
         {
             bool on=Loaded(id);
+            if (id=="MappingTheRealm" && nav!=null)
+            {
+                SentinelStatusCard.DrawPlugin(id,id,$"{nav.Version} · IPC {nav.ApiVersion}",nav.Compatible,required,c.Scale,
+                    $"{hint} {nav.Status} · mesh {nav.Progress:P0} {nav.Error}");
+                continue;
+            }
             if (id=="Artisan" && on)
             {
                 SentinelStatusCard.Draw(id,id,"CRAFTING CONFLICT",SentinelCardTone.Warning,c.Scale,

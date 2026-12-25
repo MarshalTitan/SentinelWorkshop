@@ -1,5 +1,14 @@
 # Sentinel Workshop
 
+## Navigation in 0.2.1.0
+
+For built-in movement, open **Plugins → Copy Puni.sh repo** and add `https://love.puni.sh/ment.json` to Dalamud. Install [MappingTheRealm](https://github.com/PunishXIV/MappingTheRealm) (MTR) 2.0+ and use **Test MTR**. Check the provider version, IPC and mesh readiness. No bridge is needed for Workshop’s own routes.
+
+- Built-in gathering checks the node identity, ground position and path before approaching. Mounted routes consider flight readiness and landing support. Local monster approaches stop within the configured range.
+- Workshop reserves movement for each gathering, hunting, delivery or travel leg. It releases control for maintenance, crafting and Exchange transactions. Appraisal and scrip trips retain live NPC, menu, currency and inventory checks. Synthesis and shopping approvals are unchanged.
+- Keep Lifestream for teleports and inn shortcuts. If a trip is interrupted, check Lifestream before restarting. Its global abort cannot identify which caller owns a task. Market and retainer sources still require the appropriate shop or storage window.
+- Optional [GatherBuddy Reborn 7.5.8.31](https://github.com/FFXIV-CombatReborn/GatherBuddyReborn/blob/7.5.8.31/manifest.json) uses legacy navigation for its automatic gathering. Keep its vnavmesh setup until compatibility is verified. Manual gathering and crafting remain available independently.
+
 ## Install or update
 
 In **Dalamud Settings → Experimental → Custom Plugin Repositories**, add `https://raw.githubusercontent.com/MarshalTitan/Sentinel/main/repo.json` once and save. Open `/xlplugins`, search for **Sentinel Workshop** and choose **Install** or **Update**. The package includes its SentinelCore libraries.
@@ -26,7 +35,7 @@ Use `/sworkshop` to open the production dashboard. Orders, templates, material r
 
 ## Gather and craft one order
 
-1. Save the gathering and crafting gearsets you need in the game. Enable vnavmesh for movement and Lifestream for cross-zone gathering and inn travel. In **Settings**, choose an inn or leave **Any available** selected. Review the provider on **Gathering**.
+1. Save the gathering and crafting gearsets you need in the game. Enable MappingTheRealm 2.0+ for movement and Lifestream for cross-zone gathering and inn travel. In **Settings**, choose an inn or leave **Any available** selected. Review the provider on **Gathering**.
 2. If Artisan is loaded, finish its tasks and choose **Unload Artisan** on Dashboard. This requests a temporary Dalamud override until game restart. Use **Plugins → Restore Artisan** after production to reload it sooner. If switching is unavailable, use the Dalamud installer. Workshop can gather and travel with idle Artisan loaded, then waits in the room until it is unloaded.
 3. Review **Ingredients**. To prioritize HQ stock at every stage, choose **Use HQ first** on the paused dashboard. New characters start with **HQ first, then normal**. Existing characters retain their saved policy. This setting can consume HQ stock already in your bags. Custom rotation material overrides still apply.
 4. For a fixed-quantity collectable without a profile, **Gather + craft** defaults to **Until scrip cap**. This authorizes automatic hand-ins. Choose **Keep in bags** to retain the output. Review [collectable delivery and spending](#collectable-delivery-and-spending) before selecting a shopping list.
@@ -43,7 +52,7 @@ Open **Gathering → Gather items**, search by name or exact item ID, choose a q
 | Gathering provider | How Workshop uses it |
 |---|---|
 | **Built-in first** | Looks for an eligible local or reachable Miner or Botanist route. Falls back to GatherBuddy Reborn when no built-in route can start and the provider is available. A failed or interrupted run stops for review. |
-| **Built-in only** | Uses ordinary, visible, stackable field items. Requires vnavmesh and an eligible job with a usable saved gearset. Cross-zone routes need Lifestream and an attuned aetheryte. Check tools, level, perception, teleport costs and the Gathering Log. |
+| **Built-in only** | Uses ordinary, visible, stackable field items. Requires MappingTheRealm and an eligible job with a usable saved gearset. Cross-zone routes need Lifestream and an attuned aetheryte. Check tools, level, perception, teleport costs and the Gathering Log. |
 | **GatherBuddy only** | Uses GatherBuddy Reborn automation API v1. Configure gathering gearsets, **Use vnavmesh**, GP policy, routes and unlocks there. Disable **Home when done** for a direct handoff to Workshop's inn trip. |
 
 The built-in route checks live node IDs, the selected item and inventory changes. It can use Prospect or Triangulate, mount for longer approaches and fly where unlocked. It stops if it cannot verify the target, route or interaction. Land and pause other navigation before starting. Hidden, timed, ephemeral and collectable nodes, fishing and spearfishing need a supported GatherBuddy route. Fishing also requires GatherBuddy's fishing data opt-in, AutoHook and the appropriate bait or equipment. A listing in the item browser alone does not guarantee a usable route.
@@ -66,7 +75,7 @@ The planner expands live recipe rows, including shards, crystals and clusters. I
 |---|---|
 | Storage | Sentinel Inventory supplies remembered locations. Open the appropriate saddlebag or select the retainer and open its inventory at a bell. Storage locates visible bells. The optional retrieval switch allows live whole-stack moves into empty bag slots. The source, destination and bag delta all have to match. Split oversized stacks manually. Equipment, armoury, crystals, modified gear and uncertain containers stay manual. |
 | Gathering and fishing | The selected provider handles supported shortages. GatherBuddy receives an exclusive temporary list of absolute bag targets excluding retainers. Its own settings control routes, gearsets, GP, gathering skills, timed windows, movement and fishing. Workshop verifies the matching completed run and rereads inventory. |
-| Monster farming | Select a mapped ingredient and monster, verify the location, enter a combat job and hostile PvE action IDs in priority order, then enable local combat. Travel to the mapped area first. Workshop checks nearby matching, targetable, unengaged combatants. Optional vnavmesh ground approaches stop on failure. The player handles cross-zone travel and complex rotations. |
+| Monster farming | Select a mapped ingredient and monster, verify the location, enter a combat job and hostile PvE action IDs in priority order, then enable local combat. Travel to the mapped area first. Workshop checks nearby matching, targetable, unengaged combatants. Optional MappingTheRealm ground approaches stop on failure. The player handles cross-zone travel and complex rotations. |
 | Companion | Enable Gysahl Greens and optionally choose a stance. Workshop checks the companion timer and inventory, attempts a summon when permitted and waits for confirmation. Configure whether to continue alone. |
 | Vendor ingredients | Select Exchange on the material and authorize a matching shopping entry with the Order ingredient trigger, correct currency, quantity, spending limit and reserve. Enable approved material requests and set a total gil budget. |
 | Inn travel | Lifestream's local inn shortcut supports a preferred location and optional alternative. Workshop checks arrival independently. Unknown rooms, interruptions or timeouts stop progress. |
@@ -85,7 +94,7 @@ For a fixed-quantity collectable craft without a profile, review **Gather + craf
 | **Keep in bags** | Retain the results. Each collectable occupies a slot. Free space and restart the order when you reach your reserve. You can craft this way without Exchange. |
 | **Spend · list** | Allows the selected list's approved automatic rewards for the matching scrip currency. If nothing qualifying can free enough room, Workshop waits at the cap. |
 
-**Automatic turn-ins** need a compatible Sentinel Exchange, Lifestream and vnavmesh. Complete *Inscrutable Tastes*, attune to Revenant’s Toll in Mor Dhona, unlock the relevant shops and verify the appraisal. Use fixed quantities and collectability targets. Maintain-inventory and HQ requirements are incompatible with automatic delivery.
+**Automatic turn-ins** need a compatible Sentinel Exchange, Lifestream and MappingTheRealm. Complete *Inscrutable Tastes*, attune to Revenant’s Toll in Mor Dhona, unlock the relevant shops and verify the appraisal. Use fixed quantities and collectability targets. Maintain-inventory and HQ requirements are incompatible with automatic delivery.
 
 Move unrelated copies of the same collectable out of your bags before starting. Keep the order's outstanding copies in your bags through pauses and restarts. Workshop checks the exact count and every rating, then travels to the verified Collectable Appraiser and submits one copy per receipt. A missing appraisal, mismatched count, low rating or unrecognized shop stops the order for review. Delivery keeps at least one free slot and reserves an additional slot when a spending list is selected, subject to the inventory limit.
 

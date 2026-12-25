@@ -23,6 +23,7 @@ internal sealed partial class Feature
         internal Vector3 Destination, Start;
         internal Vector3? Endpoint;
         internal Task<List<Vector3>>? Path;
+        internal CancellationTokenSource? Query;
         internal int Probe, Failed, Integrity = -1;
         internal Vector3[]? Search;
         internal readonly Dictionary<ulong,long> IgnoreUntil = [];
@@ -55,7 +56,7 @@ internal sealed partial class Feature
         if (native!=null) return true;
         gatherHint = "No ordinary MIN/BTN node. Use GatherBuddy for special routes.";
         if (!list.Any(n=>NativePlan.Eligible(n) && HasNative(n.Item))) return false;
-        if (!Loaded("vnavmesh")) { gatherHint="Enable vnavmesh for built-in gathering.";return false; }
+        if (!nav.Compatible) { gatherHint="Built-in gathering needs MappingTheRealm 2.0+. "+nav.Status;return false; }
         var jobs = data!.GetExcelSheet<ClassJob>();
         int miner = player!.GetClassJobLevel(jobs.GetRow(16));
         int botanist = player.GetClassJobLevel(jobs.GetRow(17));
@@ -73,8 +74,9 @@ internal sealed partial class Feature
                 if (!NativePlan.Goal(need.Item,held,need.Short,out var goal))
                 { Stop("Gathering target exceeds inventory limits. Split the order.");return true; }
                 if (Window("Gathering") || condition![Gathering] || condition[InFlight] ||
-                    Gate<bool>("vnavmesh.Path.IsRunning") || Gate<bool>("vnavmesh.SimpleMove.PathfindInProgress"))
+                    nav.Busy)
                 { Stop("Finish gathering, land and pause other movement first.");return true; }
+                if (!ReserveTravel("Gathering")) return true;
                 var site=route.Site;
                 if (!nativeLocations.ContainsKey(site.Zone))
                     nativeLocations[site.Zone]=Task.Run(()=>NodeLocations.Load(data,site.Zone),cancel.Token);
@@ -114,7 +116,7 @@ internal sealed partial class Feature
     private unsafe void CheckNative(Journal j,long now)
     {
         if (native is not {} r) return;
-        if (!Live || !lease.IsHeld || !Loaded("vnavmesh") || condition![InCombat] || condition[PreparingToCraft] ||
+        if (!Live || !lease.IsHeld || !nav.Compatible || condition![InCombat] || condition[PreparingToCraft] ||
             condition[Performing] || condition[OccupiedSummoningBell] || plan.Error.Length>0)
         { Stop("Gathering interrupted. Check character, equipment and route.");return; }
         CountNative(j,r,stock,now);
@@ -164,7 +166,7 @@ internal sealed partial class Feature
         if (zone!=site.Zone)
         {
             if (r.TeleportSent) return;
-            if (r.Teleport==0 || !Loaded("Lifestream") || !site.Teleports.Contains(r.Teleport) ||
+            if (nav.Busy || r.Teleport==0 || !Loaded("Lifestream") || !site.Teleports.Contains(r.Teleport) ||
                 UIState.Instance()==null || !UIState.Instance()->IsAetheryteUnlocked(r.Teleport) || Gate<bool>("Lifestream.IsBusy"))
             { Stop($"No available teleport to {site.Area}.");return; }
             var am=ActionManager.Instance();
