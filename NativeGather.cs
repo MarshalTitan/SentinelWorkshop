@@ -171,6 +171,7 @@ internal sealed partial class Feature
             { Stop($"No available teleport to {site.Area}.");return; }
             var am=ActionManager.Instance();
             if (am==null || am->AnimationLock>0 || am->GetActionStatus(ActionType.Action,5)!=0) return;
+            if(!ApproveTravel(r.Teleport))return;
             if (!pi!.GetIpcSubscriber<uint,byte,bool>("Lifestream.Teleport").InvokeFunc(r.Teleport,0))
             { Stop($"Lifestream declined teleport to {site.Area}.");return; }
             r.TeleportSent=true;r.Next=now+900;

@@ -53,6 +53,33 @@ internal static class SurfaceTests
                             count++;
                         }
                     }
+            string[] targets = ["production","orders","browser","materials","gather","hunt","rotations","collectables",
+                "scrips","shopping","storage","history","plugins","settings","costs","restock"];
+            int embedded = 0;
+            if (feature.DrawHub("production")) throw new Exception("No rendering outside an active child");
+            foreach (var theme in ThemeSpec.BuiltIns)
+            foreach (var width in new[] { 440f, 1350f })
+            {
+                using var preview = Appearance.Preview(theme);
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    ImGui.NewFrame();
+                    ImGui.SetNextWindowSize(new Vector2(width,800));
+                    ImGui.Begin("Hub");
+                    ImGui.BeginChild("HubProduction");
+                    var stacks = (ctx.StyleVarStack.Size,ctx.ColorStack.Size,ctx.FontStack.Size,ctx.CurrentWindowStack.Size);
+                    if (feature.DrawHub("unsupported") || !feature.DrawHub(targets[i]) || options.Page != i)
+                        throw new Exception("Workshop section mismatch " + targets[i]);
+                    if (stacks != (ctx.StyleVarStack.Size,ctx.ColorStack.Size,ctx.FontStack.Size,ctx.CurrentWindowStack.Size))
+                        throw new Exception("Embedded Workshop stack mismatch");
+                    ImGui.EndChild();
+                    ImGui.End();
+                    ImGui.Render();
+                    if (ImGui.GetDrawData().TotalVtxCount < 10) throw new Exception("Empty embedded section");
+                    embedded++;
+                }
+            }
+            Console.WriteLine($"PASS {embedded} embedded Workshop sections and style checks");
             options.Minimized = false;
             options.Theme = 2;
             options.Page = 0;

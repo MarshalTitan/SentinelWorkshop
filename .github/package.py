@@ -115,7 +115,7 @@ def publish(info):
     # No edit or clobber path. A version collision fails closed.
     subprocess.run(["gh", "release", "create", tag, str(path), "--repo", repo,
                     "--target", os.environ["GITHUB_SHA"], "--title", info["Name"] + " " + version,
-                    "--notes", info["Description"]], check=True)
+                    "--notes", "Workshop 0.3.0.0 adds opt-in Leves batch production, live Hub controls, target-level stops, item and quality verification, shared ingredient planning and guarded spending. Open Plugins to enable Leves batches. External acquisition still requires compatible providers and item permissions." if version == "0.3.0.0" else info["Description"]], check=True)
     url = f"https://github.com/{repo}/releases/download/{tag}/{name}.zip"
     if fetch(url) != installer.read_bytes():
         raise ValueError("Public asset changed")

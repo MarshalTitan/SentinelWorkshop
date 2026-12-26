@@ -138,8 +138,14 @@ internal sealed partial class Feature
         var stack = data?.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(w.Item)?.StackSize ?? 1u;
         int room = (int)Math.Ceiling((double)qty / Math.Max(1,stack));
         if (!stock.Space(Math.Max(j.Reserve,j.Farms.Find(x=>x.Id==order?.Farm)?.Free??0), room)) { marketMessage = "The purchase would use reserved inventory slots."; return false; }
+        if (ActiveLeves is {} batch)
+        {
+            if(w.Currency!=1 || !batch.Request.Buy || !batch.CanSpend(cost,balance))
+            { marketMessage="Leves requires an authorized gil offer within its remaining budget.";return false; }
+            batch.Charged=checked(Math.Max(batch.Charged,batch.Spent)+(int)cost);
+        }
         var t = new Ticket(Guid.NewGuid(),w.Id,order?.Id ?? Guid.Empty,w.Item,w.Currency,qty,(int)cost,false,w.Shop);
-        Submit(j,t,new { Op="buy",t.Id,t.Item,t.Currency,t.Quantity,t.Limit,Reserve=Math.Max(w.Reserve,rule?.Reserve??0),w.Shop,w.Territory });
+        Submit(j,t,new { Op="buy",t.Id,t.Item,t.Currency,t.Quantity,t.Limit,Reserve=Math.Max(Math.Max(w.Reserve,rule?.Reserve??0),ActiveLeves?.Request.MinGil??0),w.Shop,w.Territory });
         return true;
     }
     private void Submit(Journal j, Ticket t, object request)

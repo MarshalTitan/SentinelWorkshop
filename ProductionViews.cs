@@ -220,9 +220,17 @@ internal sealed partial class Feature
         Heading(c,"Plugins","Each order uses only enabled routes. Keep competing automation paused.");
         RefreshProviders(Environment.TickCount64);
         float y=103;
+        if (j.Leves is {} batch)
+        {
+            Hint(c,y+18,$"Leves · {batch.State} · {batch.Done:N0}/{batch.Total:N0} products · {batch.Spent:N0} gil", Mint);
+            Hint(c,y+52,batch.Message);
+            if (!running && j.Pending==null && c.Button("detach-leves","Cancel Leves batch",12,y+76,256,42,color:Danger))
+                CancelBatch(j,batch);
+            y+=running?90:132;
+        }
         if (!running)
         {
-            Switch(c,y,"Allow Leves to start production on an empty queue",ref j.AllowLeveOrders);
+            Switch(c,y,"Allow Leves batches after local orders finish",ref j.AllowLeveOrders);
             y+=63;
         }
         if(!running && Guarded.Any(Loaded))

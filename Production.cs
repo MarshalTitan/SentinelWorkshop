@@ -14,7 +14,8 @@ public sealed record Order
     public Guid Id = Guid.NewGuid();
     public uint Recipe;
     public int Quantity = 1, Done, Profile, Target, Priority;
-    public bool Maintain, RequireHq;
+    public bool Maintain, RequireHq, NormalOnly;
+    public Guid Batch;
     public string Rotation = "";
     public Route Source;
     public Guid? Farm;
@@ -25,7 +26,7 @@ public sealed record Order
     public Guid SpendList;
     public int? GatherBaseline;
     public DateTimeOffset? Began;
-    public Order Copy() => this with { Id = Guid.NewGuid(), GatherBaseline=null, Done = 0, Cycles = 0, Earned = 0, Sent = 0, Began = null, Delivering=false, SpendList=Guid.Empty };
+    public Order Copy() => this with { Id = Guid.NewGuid(), Batch=Guid.Empty, NormalOnly=false, GatherBaseline=null, Done = 0, Cycles = 0, Earned = 0, Sent = 0, Began = null, Delivering=false, SpendList=Guid.Empty };
 }
 
 public sealed record Session
@@ -142,9 +143,10 @@ internal sealed class Plan
     public string Error = "";
     public int Count, Crafts;
     public static int Left(Order o, Stock s, Formula r) => Math.Max(0, o.Quantity -
-        (o.Maintain ? (o.RequireHq ? s.Hq.GetValueOrDefault(r.Item) : s.Count(r.Item)) : o.Done));
+        (o.Maintain ? (o.RequireHq ? s.Hq.GetValueOrDefault(r.Item) : o.NormalOnly ? s.Count(r.Item)-s.Hq.GetValueOrDefault(r.Item) : s.Count(r.Item)) : o.Done));
 
-    public static Plan Build(Recipes catalog, Journal j, Stock s, bool firstOnly = false)
+    public static Plan Build(Recipes catalog, Journal j, Stock s, bool firstOnly = false,
+        Func<uint,List<Formula>,Formula?>? resolve=null)
     {
         var p = new Plan();
         var available = new Dictionary<uint,int>();
@@ -190,6 +192,8 @@ internal sealed class Plan
                     {
                         int keep=Math.Max(0,policy?.Keep??0);
                         int bag=s.Count(id);
+                        if(order.Batch!=Guid.Empty && j.Leves is {} batch && batch.Request.Id==order.Batch)
+                            keep=batch.Floor(id,bag,keep);
                         // Allocate any unfunded keep amount once. A new transfer or gather
                         // target must cover this floor before any units can be consumed.
                         want+=Math.Max(0,keep-bag);
@@ -207,7 +211,11 @@ internal sealed class Plan
                     if (policy?.Protected == true) throw new InvalidDataException($"Protected ingredient · {catalog.Name(id)}. Change its source policy before continuing.");
                     if ((method is Route.Auto or Route.Craft) && catalog.ByItem.TryGetValue(id, out var options))
                     {
-                        var next = policy?.Recipe is > 0 ? options.Find(r => r.Id == policy.Recipe) : options[0];
+                        var pinned=policy?.Recipe??0;
+                        if(pinned==0 && order.Batch!=Guid.Empty && j.Leves is {} route && route.Request.Id==order.Batch)
+                            pinned=route.Recipes.GetValueOrDefault(id);
+                        var next = pinned>0 ? options.Find(r => r.Id == pinned) :
+                            resolve!=null ? resolve(id,options) : options[0];
                         if (next == null) throw new InvalidDataException("Selected intermediate recipe is unavailable.");
                         var made = Expand(order, next, missing, false);
                         n.Planned += made;

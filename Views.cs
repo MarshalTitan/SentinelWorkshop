@@ -33,7 +33,7 @@ internal sealed partial class Feature
     private int gear;
     private long storageTime;
     private string storageHint="";
-    private bool editable => !running && Book?.Pending==null;
+    private bool editable => !running && Book?.Pending==null && Book?.Leves?.Attached!=true;
 
     public bool Command(string args)
     {

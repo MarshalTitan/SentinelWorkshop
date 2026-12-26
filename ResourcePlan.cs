@@ -129,7 +129,7 @@ internal sealed partial class Feature
     }
 
     private bool CurrentBags => observedAt>0 && Environment.TickCount64-observedAt is >=0 and <6500 && stock.Condition>=0 && !dirty;
-    private bool CanRestock(Journal j)=> Live && editable && j.Orders.Count==0 && index==null && !saveFailed &&
+    private bool CanRestock(Journal j)=> Live && editable && j.Leves==null && j.Orders.Count==0 && index==null && !saveFailed &&
         !InTransit && !Unsafe && CurrentBags && objects?.LocalPlayer is {IsDead:false} && !client!.IsPvP &&
         !condition![Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat] &&
         !condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty] &&

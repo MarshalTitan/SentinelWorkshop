@@ -259,7 +259,7 @@ internal sealed partial class Feature
             if (now > waitForGear) Stop("Gearset switch failed. Check the assigned gearset and restart.");
             return false;
         }
-        bool discover = DiscoverCrafter(job, automaticOrder) || NativeGathering && job is 16 or 17;
+        bool discover = DiscoverCrafter(job, automaticOrder || ActiveLeves!=null) || NativeGathering && job is 16 or 17;
         int assigned = j.Gearsets.GetValueOrDefault(job);
         if (!discover && (!j.AutoGear || assigned == 0))
         { Stop($"Equip {Job(job)} or enable and assign its gearset in Settings."); return false; }
@@ -269,7 +269,7 @@ internal sealed partial class Feature
         Span<byte> jobs = stackalloc byte[m->Entries.Length];
         for (int i = 0; i < jobs.Length; i++)
             jobs[i] = assigned == 0 || assigned == i+1 ? SavedGearJob(m,i) : (byte)0;
-        int id = SelectGearset(j, job, automaticOrder, originalCrafter, jobs,NativeGathering);
+        int id = SelectGearset(j, job, automaticOrder || ActiveLeves!=null, originalCrafter, jobs,NativeGathering);
         if (id < 0)
         {
             if (assigned != 0)
@@ -339,7 +339,7 @@ internal sealed partial class Feature
     {
         if (n.Route == Route.Armoury)
         { Stop("Move armoury equipment manually. Check gearsets and materia first."); return true; }
-        if (!j.AutoStorage || (n.Route is not (Route.Saddlebag or Route.Retainer or Route.Auto))) return false;
+        if (ActiveLeves?.Request.Storage==false || !j.AutoStorage || (n.Route is not (Route.Saddlebag or Route.Retainer or Route.Auto))) return false;
         bool saddle = Window("InventoryBuddy") && n.Route != Route.Retainer;
         bool held = condition![ConditionFlag.OccupiedSummoningBell] && n.Route != Route.Saddlebag;
         bool bell = held && RetainerReady(now);

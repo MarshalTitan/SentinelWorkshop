@@ -132,12 +132,15 @@ internal sealed partial class Feature
     {
         if (!list.Any(n=>n.Short>0 && GatherRoute(n.Route)))
         { gatherHint="Check the selected source in Materials."; return false; }
+        if(ActiveLeves?.Request.Gather==false){ gatherHint="Gathering disabled in Leves.";return false; }
         int provider=Book?.GatheringProvider??0;
         if (provider!=2)
         {
             if (StartNative(list,now)) return true;
             if (provider==1 || !Loaded("GatherBuddyReborn")) return false;
         }
+        if (ActiveLeves is {} linked && (linked.Request.MaxGil<999999999 || linked.Request.MinGil!=0))
+        { gatherHint="GatherBuddy cannot guarantee a spending cap. Use a local route or prepare the materials manually."; return false; }
         if (!Loaded("GatherBuddyReborn"))
         { gatherHint="GatherBuddy Reborn is unavailable."; return false; }
         if (now<gatherRetryAt) return false;

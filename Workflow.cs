@@ -27,7 +27,7 @@ internal sealed partial class Feature
             return true;
         }
         // A handoff must not append to another order, interrupt it or inherit a prior manual override.
-        if (!Book.AllowLeveOrders || Book.Orders.Count!=0 || engine==null || !PeersReady(true) ||
+        if (!Book.AllowLeveOrders || Book.Leves!=null || Book.Orders.Count!=0 || engine==null || !PeersReady(true) ||
             !lease.TryAcquire()) return false;
         var journal=Book;
         try

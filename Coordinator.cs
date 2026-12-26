@@ -173,6 +173,9 @@ internal sealed partial class Feature
 
     private void Start(Journal j, bool automate=false)
     {
+        if(j.Orders.FirstOrDefault() is {} owned && owned.Batch!=Guid.Empty &&
+            (!startingBatch || j.Leves?.Request.Id!=owned.Batch))
+        { Tell("Resume the linked order in Leves, or cancel it under Plugins."); return; }
         if (!Live || (running && !automate) || (automate && !CanAutomate(j)) || j.Pending != null || j.Orders.Count==0 || index!=null || saveFailed || engine==null)
         { Tell("Resolve pending receipts or unavailable data first."); return; }
         if (requestedArtisan==true) { Tell("Wait for Artisan to reload first."); return; }
@@ -194,7 +197,7 @@ internal sealed partial class Feature
         ResetDelivery();
         deliveryEnabled=deliver;
         automaticOrder=automate || deliver;
-        if (automaticOrder) RememberCrafter();
+        if (automaticOrder || ActiveLeves!=null) RememberCrafter();
         engine.Stop();
         if (!running) BeginSession(j,j.Orders[0],row);
         signals?.Emit(first.Id==suspended?SignalKind.Resumed:SignalKind.Started);
@@ -247,6 +250,9 @@ internal sealed partial class Feature
         if (Book == null) return;
         if (cancelOrder && Book.Pending != null && Live) Poll(Book,Environment.TickCount64,true);
         if (!was) return;
+        if (ActiveLeves is {} batch)
+            batch.Set(text is "Paused" or "Unloaded" or "Signed out" or "Stopped" ? "Paused":"Blocked",text);
+        if(engine!=null)engine.ReservedHq=null;
         Status(text); Changed();
     }
     private void FinishOrder(Journal j, Order o, string reason)
@@ -255,7 +261,19 @@ internal sealed partial class Feature
         signals?.Emit(SignalKind.Milestone,1);
         j.Orders.Remove(o);
         lease.Release();
-        if (j.Orders.Count==0 || automaticOrder || j.Farms.Any(f=>f.Id==j.Orders[0].Farm && f.AutoDeliver)) Stop(reason);
+        if(o.Batch!=Guid.Empty && j.Leves is {} batch && batch.Request.Id==o.Batch)
+        {
+            batch.Done=batch.Progress(stock);
+            if(batch.Done==batch.Total && j.Pending==null)
+            {
+                j.CloseBatch(batch,"Complete","All requested items and quality verified in inventory.");
+                Stop("Leves batch verified.");
+            }
+            else if(j.Orders.Count==0 || j.Orders[0].Batch!=o.Batch)
+                Stop("Requested stock changed. Recheck inventory and resume through Leves.");
+            else { progressAt=Environment.TickCount64; Status("Checking next Leves product."); }
+        }
+        else if (j.Orders.Count==0 || automaticOrder || j.Farms.Any(f=>f.Id==j.Orders[0].Farm && f.AutoDeliver)) Stop(reason);
         else Status("Checking next order");
         Changed(); Persist();
     }
@@ -342,6 +360,7 @@ internal sealed partial class Feature
             return;
         }
         if (!running) { Maintain(j,now);return; }
+        if(ActiveLeves is {} liveBatch && WatchBatch(j,liveBatch,now))return;
         if (client!.IsPvP || condition![BoundByDuty] || condition[BoundByDuty56] || condition[BoundByDuty95] || objects.LocalPlayer.IsDead)
         { Stop("Unavailable while dead, in PvP or in a duty."); return; }
         if (j.Orders.FirstOrDefault() is not {} order || !catalog.All.TryGetValue(order.Recipe,out var formula)
@@ -447,11 +466,35 @@ internal sealed partial class Feature
         if (Plan.Left(order,stock,formula)==0) { FinishOrder(j,order,"Order complete"); return; }
         if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0))) { Stop("Inventory reserve reached."); return; }
         var missing=plan.Needs.Values.Where(n=>n.Short>0).ToArray();
+        if(ActiveLeves is {} active && missing.Length>0)
+        {
+            // Remote observations suggest a route but never manufacture a bag receipt.
+            foreach(var n in missing)
+            {
+                if(n.Route!=Route.Auto)continue;
+                if(active.Request.Storage && j.AutoStorage)
+                {
+                    var hints=StockHint(n.Item);
+                    if(hints.Saddle>0) n.Route=Route.Saddlebag;
+                    else if(hints.Retainer>0)n.Route=Route.Retainer;
+                    if(n.Route!=Route.Auto)continue;
+                }
+                if(active.Request.Gather && (catalog.NativeSites.ContainsKey(n.Item) || catalog.Nodes.ContainsKey(n.Item)
+                    || catalog.All.ContainsKey(n.Item|0x80000000u)))continue;
+                if(active.Request.Hunt && j.AutoHunt && j.Sources.GetValueOrDefault(n.Item)?.Monster>0)n.Route=Route.Monster;
+                else if(active.Request.Buy && j.BuyMaterials && j.Lists.SelectMany(l=>l.Items)
+                    .Any(w=>w.Item==n.Item && w.Currency==1 && w.Enabled && w.When==Trigger.Material))n.Route=Route.Exchange;
+            }
+            missing=missing.OrderByDescending(n=>n.Route is Route.Saddlebag or Route.Retainer).ToArray();
+        }
         if (missing.Length>0)
         {
             var storageNeed = condition[OccupiedSummoningBell]?missing.FirstOrDefault(x=>x.Route==Route.Retainer):
                 Window("InventoryBuddy")?missing.FirstOrDefault(x=>x.Route==Route.Saddlebag):null;
             if (Withdraw(j,storageNeed??missing[0],now)) return;
+            if (ActiveLeves is {} linked && missing[0].Route is Route.Retainer or Route.Saddlebag &&
+                (!linked.Request.Storage || !j.AutoStorage))
+            { Stop("A storage source is assigned. Enable retrieval in both Workshop and Leves.");return; }
         }
         if (condition[OccupiedSummoningBell] || Window("InventoryBuddy") || condition[OccupiedInEvent] || condition[Occupied] || condition[Casting])
         { Status("Finish the current interaction to continue."); return; }
@@ -459,18 +502,23 @@ internal sealed partial class Feature
         var next=route.Next(missing,AtInn,Loaded("Lifestream"),Loaded("Artisan"));
         if (missing.Length>0)
         {
-            if (next==NextStage.Gather && Gather(missing,now)) return;
-            if (j.BuyMaterials)
+            if (next==NextStage.Gather && ActiveLeves?.Request.Gather!=false && Gather(missing,now)) return;
+            if (j.BuyMaterials && ActiveLeves?.Request.Buy!=false)
                 foreach (var n in missing.Where(x=>x.Route==Route.Exchange))
                 foreach (var w in j.Lists.SelectMany(l=>l.Items).Where(w=>w.Item==n.Item && w.When==Trigger.Material))
                     if (Buy(j,w,n.Short,order)) return;
-            if (j.AutoHunt && missing.FirstOrDefault(x=>x.Route==Route.Monster) is {} hunt)
+            if (j.AutoHunt && ActiveLeves?.Request.Hunt!=false && missing.FirstOrDefault(x=>x.Route==Route.Monster) is {} hunt)
             { BeginHunt(j,hunt,now); return; }
             lease.Release();
             var n0=missing[0];
             string why=next==NextStage.Gather ? gatherHint :
                 !route.Gather && missing.Any(n=>GatherRoute(n.Route)) ? "Gathering off. Choose Gather + craft." :
                 $"{n0.Route} source. Check Materials.";
+            if(ActiveLeves!=null)
+            {
+                if(n0.Route==Route.Exchange && marketMessage.Length>0)why=marketMessage;
+                Stop($"{catalog.Name(n0.Item)} × {n0.Short} · {why}");return;
+            }
             Status($"{catalog.Name(n0.Item)} × {n0.Short} · {why}"); return;
         }
         switch (next)
@@ -494,6 +542,7 @@ internal sealed partial class Feature
         if (step.Final && order.RequireHq && !step.Recipe.Hq) { Stop("Recipe cannot be HQ."); return; }
         var yield = step.Recipe.Collectable?step.Recipe.Yield:1;
         if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0),yield)) {Stop("Insufficient room for this synthesis.");return;}
+        if(engine!=null)engine.ReservedHq=ActiveLeves?.HqFloor;
         craftGoal=CraftGoal.For(order,step,j.Craft,farm?.Tier??0,deliveryEnabled?deliveryTier:0);
         baseline.Clear();craftStarted=now;
         foreach(var part in step.Recipe.Parts)baseline[part.Item]=stock.Count(part.Item);
@@ -507,7 +556,7 @@ internal sealed partial class Feature
         try
         {
             if (Gate<bool>("Lifestream.IsBusy")) { Stop("Lifestream is busy."); return; }
-            if (!ReserveTravel("Inn travel")) return;
+            if (!ApproveTravel(0) || !ReserveTravel("Inn travel")) return;
             pi!.GetIpcSubscriber<int?,object>("Lifestream.EnqueueLocalInnShortcut").InvokeAction(inn==0?null:inn-1);
             traveling=true; trip.Start(inn,now); Status("Traveling to inn · "+InnNames[inn]);
         }
@@ -553,7 +602,9 @@ internal sealed partial class Feature
         { session.Collectables++; session.Ratings[tier]=session.Ratings.GetValueOrDefault(tier)+1; }
         craft=null; completedAt=0; dirty=true; progressAt=now; settleUntil=now+12000;
         completedRecipe=step.Recipe.Id; closeLogAt=now+700;
-        if (!ok) Stop($"{step.Recipe.Name} did not meet the HQ requirement. Check your bags before resuming.");
+        if(step.Final && order.NormalOnly && hq>0)
+            Stop("HQ produced. NQ-only delivery requires manual review. No automatic retry.");
+        else if (!ok) Stop($"{step.Recipe.Name} did not meet the HQ requirement. Check your bags before resuming.");
         else Status("Verified "+step.Recipe.Name+(hq==made?" HQ":"")+" × "+made);
         Persist();
     }

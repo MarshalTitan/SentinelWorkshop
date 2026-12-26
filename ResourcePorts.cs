@@ -46,7 +46,11 @@ internal sealed partial class Feature
         return JsonSerializer.Serialize(new { Orders=j.Orders.Count,Crafts=session?.Crafts??-1,
             j.LifetimeCrafts,j.LifetimeGathered,Quality=frame?.Quality??-1,MaxQuality=frame?.MaxQuality??-1,
             Progress=frame?.Progress??-1,MaxProgress=frame?.MaxProgress??-1,Durability=frame?.Durability??-1,
-            MaxDurability=frame?.MaxDurability??-1,Crafting=crafting });
+            MaxDurability=frame?.MaxDurability??-1,Crafting=crafting,
+            Gathered=session?.Gathered??-1,Intermediate=session?.Intermediate??-1,
+            Items=session?.Items??-1,Retrieved=session?.Retrieved??-1,
+            Needed=CurrentBags && plan.Error==""?plan.Needs.Count:-1,
+            Short=CurrentBags && plan.Error==""?plan.Needs.Values.Count(n=>n.Short>0):-1 });
     }
     private bool RestorePlan(string json,bool apply)
     {

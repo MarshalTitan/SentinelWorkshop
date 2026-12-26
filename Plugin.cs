@@ -86,6 +86,7 @@ internal sealed partial class Feature : IDisposable
         nav=new(pi,"SentinelWorkshop",()=>client?.TerritoryType??0,()=>objects?.LocalPlayer?.Position,"Production",45);
         nav.OnControl=NavigationControl;
         ConnectPlanning(pi);
+        ConnectBatches(pi);
         var workflow=new WorkflowPort(pi,"SentinelWorkshop",Workflow,Control);
         detach+=workflow.Dispose;
         signals=new(pi,SentinelCore.Diagnostics.SignalSource.Workshop);
@@ -133,6 +134,9 @@ internal sealed partial class Feature : IDisposable
         Flush();
         character = id;
         Book = id == 0 ? null : settings.Open(id);
+        if (Book?.Leves is {} pending && pending.State is "Queued" or "Running")
+            pending.Set("Paused","Recheck the Leves queue, inventory and outstanding work before resuming.");
+        stockHints.Clear();
         notice = "";
         tickAt = 0;
         ResetView();

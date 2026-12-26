@@ -2,7 +2,7 @@ using SentinelWorkshop;
 using Newtonsoft.Json;
 
 int checks=0;
-TripTests.Run(); NodeLocationTests.Run(); GatherOrderTests.Run();
+LeveBatchTests.Run(); TripTests.Run(); NodeLocationTests.Run(); GatherOrderTests.Run();
 NativeGatherTests.Run();
 DeliveryTests.Run();
 void Require(bool ok, string test)
