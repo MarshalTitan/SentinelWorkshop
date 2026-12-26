@@ -161,7 +161,7 @@ internal sealed partial class CraftEngine
 
     // Change at most one selector per poll and observe the result on a later
     // tick. These callbacks adjust the log UI only. Never write inventory data.
-    internal IReadOnlyDictionary<uint,int>? ReservedHq;
+    internal IReadOnlyDictionary<uint,int>? ReservedHq, ReservedNq;
     private unsafe bool PrepareMaterials(AddonRecipeNote* window, RecipeNote.RecipeEntry* row,
         GameInventory* inv, int preference, out string identity, out int high)
     {
@@ -175,6 +175,7 @@ internal sealed partial class CraftEngine
             int nq = inv->GetInventoryItemCount(slot.ItemId,false,false,false);
             int hq = inv->GetInventoryItemCount(slot.ItemId,true,false,false);
             int reserve=ReservedHq?.GetValueOrDefault(slot.ItemId)??0;
+            nq=Math.Max(0,nq-(ReservedNq?.GetValueOrDefault(slot.ItemId)??0));
             if(reserve>0)hq=Math.Max(0,hq-reserve);
             int want = DesiredHq(preference,slot.Amount,nq,hq);
             if (want < 0 && preference == 0 && DesiredHq(CraftConfig.HqFirst,slot.Amount,nq,hq) >= 0)

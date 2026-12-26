@@ -345,6 +345,7 @@ internal sealed partial class Feature
         bool bell = held && RetainerReady(now);
         if (!bell && !saddle)
         {
+            if(!held && n.Route==Route.Saddlebag && ActiveLeves!=null && j.OpenLeveSaddle && OpenSaddle(now))return true;
             if (!held && n.Route==Route.Retainer && !condition[ConditionFlag.OccupiedInEvent] && !condition[ConditionFlag.Occupied] && !condition[ConditionFlag.Casting])
             {
                 if (LocateBell()) Status(bellHint+" · Open your retainer’s inventory.");
@@ -357,6 +358,7 @@ internal sealed partial class Feature
             { Status($"Open {n.Route} storage for {catalog.Name(n.Item)} × {n.Short}."); return true; }
             return false;
         }
+        if(!MayTransfer()){Status("Waiting for the current interaction to finish.");return true;}
         int total = 0;
         var stacks = new List<Slot>();
         for (int p = 0; p < (bell ? 7 : 4); p++)
@@ -371,6 +373,11 @@ internal sealed partial class Feature
                     x.GlamourId != 0 || x.SpiritbondOrCollectability != 0 || x.Materia.ContainsAnyExcept((ushort)0)) continue;
                 total += x.Quantity; stacks.Add(new(type,k,n.Item,x.Quantity));
             }
+        }
+        if (total==0 && OwnSaddle)
+        {
+            saddleChecked.Add(n.Item);
+            return CloseSaddle();
         }
         if (total == 0) { Status($"No suitable {catalog.Name(n.Item)} in open storage. Check another source."); return true; }
         var policy = j.Sources.GetValueOrDefault(n.Item);
@@ -407,6 +414,7 @@ internal sealed partial class Feature
                 b->Items[move.Destination.Index].ItemId, b->Items[move.Destination.Index].Quantity))
         {
             session!.Retrieved += move.Source.Count;
+            stockHintExpiry=0;
             moving = null; progressAt = now; Changed(); return;
         }
         if (now - move.At > 5000) Stop("Transfer unconfirmed. Inspect storage before restarting.");

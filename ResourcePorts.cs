@@ -27,6 +27,8 @@ internal sealed partial class Feature
                 ()=>Live && Book is {} j?JsonSerializer.Serialize(new {j.SecondsPerCraft,j.SecondsPerGather,j.Fare,j.OverlayWidth,j.OverlayHeight}):"",RestorePlan);
             detach+=planning.Dispose;
             Register("Production",ProgressReading);
+            Register("Reserved",()=> !CurrentBags || all.Error!="" ? "" :
+                JsonSerializer.Serialize(Reserved(catalog,Book!,stock,all)));
             Register("Evidence",()=>JsonSerializer.Serialize(recentChanges));
             Register("Needs",()=>Book!.Orders.Count==0?"{}":!CurrentBags || all.Error!=""?"":
                 JsonSerializer.Serialize(all.Needs.ToDictionary(p=>p.Key,p=>p.Value.Total)));

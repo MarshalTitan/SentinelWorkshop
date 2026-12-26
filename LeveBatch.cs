@@ -46,13 +46,16 @@ public sealed class LeveBatch
     public int Done, Total, Seconds, Cost=-1;
     public Dictionary<uint,int> Goals=[], HqFloor=[];
     public Dictionary<uint,uint> Recipes=[];
+    public Dictionary<uint,int> ProductReserve=[];
+    public HashSet<uint> Gathered=[];
     public bool Attached;
     internal static LeveBatch Create(LeveSpec request,Stock stock) => new()
     {
         Request=request, Goals=request.Goals(), Total=request.Items.Sum(i=>i.Quantity),
         HqFloor=request.PreserveHq ? new(stock.Hq):[]
     };
-    internal int Progress(Stock stock) => Goals.Sum(x=>Math.Min(x.Value,Request.Eligible(stock,x.Key)));
+    internal int Eligible(Stock stock,uint item) => Gathered.Contains(item)?stock.Count(item):Request.Eligible(stock,item);
+    internal int Progress(Stock stock) => Goals.Sum(x=>Math.Min(x.Value,Math.Max(0,Eligible(stock,x.Key)-ProductReserve.GetValueOrDefault(x.Key))));
     internal bool CanSpend(long price,long balance) => price>=0 && balance>=price && Spent>=0 &&
         price<=Request.MaxGil-Math.Max(Charged,Spent) && balance-price>=Request.MinGil;
     internal void ObserveGil(long gil)
@@ -63,7 +66,7 @@ public sealed class LeveBatch
         LastGil=gil;
     }
     internal int Floor(uint item,int inBags,int keep) =>
-        Math.Max(keep,Math.Min(inBags,Math.Max(HqFloor.GetValueOrDefault(item),Goals.GetValueOrDefault(item))));
+        Math.Max(keep,Math.Min(inBags,Math.Max(HqFloor.GetValueOrDefault(item),Goals.GetValueOrDefault(item)+ProductReserve.GetValueOrDefault(item))));
     internal bool Reached(Func<uint,int> level) => Request.Job>0 && Request.Target>0 && level((uint)Request.Job)>=Request.Target;
     internal void Set(string state,string reason) { State=state; Message=reason; }
 }
@@ -98,18 +101,29 @@ internal sealed record LeveEstimate
         var work=new Journal { Sources=source.Sources,Orders=estimate.Orders,Leves=batch,History=source.History,
             SecondsPerCraft=source.SecondsPerCraft,SecondsPerGather=source.SecondsPerGather };
         int capacity=0;
-        batch.Done=batch.Progress(stock);
         batch.Recipes.Clear();
+        foreach(var item in batch.Goals.Keys)
+        {
+            if(book.All.GetValueOrDefault(item|0x80000000u) is {Gathered:true,Collectable:false} && !book.ByItem.ContainsKey(item))
+                batch.Gathered.Add(item);
+            var protectedItem=source.Sources.GetValueOrDefault(item);
+            if(protectedItem?.Protected==true)
+            { estimate.Error="Protected product · "+book.Name(item);return estimate; }
+            int reserve=Math.Max(0,protectedItem?.Keep??0);
+            if(reserve>999999-batch.Goals[item]){estimate.Error="Split the order to preserve the configured reserve.";return estimate;}
+            batch.ProductReserve[item]=reserve;
+        }
+        batch.Done=batch.Progress(stock);
         foreach(var (item,goal) in batch.Goals)
         {
-            int missing=goal-input.Eligible(stock,item);
+            int target=goal+batch.ProductReserve[item];
+            int missing=target-batch.Eligible(stock,item);
             if(missing<=0)continue;
             var policy=source.Sources.GetValueOrDefault(item);
-            if(policy?.Protected==true){ estimate.Error="Protected item · "+book.Name(item);return estimate; }
             Formula? formula=null;
             if(book.ByItem.TryGetValue(item,out var recipes))
                 formula=Choose(recipes,policy?.Recipe??0,input.RequireHq,(uint)input.Job,level,gear);
-            if(formula==null && input.Gather && !input.RequireHq &&
+            if(formula==null && input.Gather && (!input.RequireHq || batch.Gathered.Contains(item)) &&
                 book.All.GetValueOrDefault(item|0x80000000u) is {Gathered:true,Collectable:false} gathered)formula=gathered;
             if(formula==null)
             {
@@ -119,8 +133,8 @@ internal sealed record LeveEstimate
             }
             int size=Math.Max(1,stack(item));
             capacity+=(int)Math.Ceiling((double)missing/size);
-            var order=new Order { Recipe=formula.Id,Quantity=formula.Gathered?missing:goal,
-                Batch=input.Id,Maintain=!formula.Gathered,RequireHq=input.RequireHq,NormalOnly=input.PreserveHq,
+            var order=new Order { Recipe=formula.Id,Quantity=formula.Gathered?missing:target,
+                Batch=input.Id,Maintain=!formula.Gathered,RequireHq=input.RequireHq && !formula.Gathered,NormalOnly=input.PreserveHq && !formula.Gathered,
                 Profile=input.PreserveHq || !input.PreferHq && !input.RequireHq?1:0,
                 Source=formula.Gathered ? (formula.Job==18?Route.Fishing:Route.Gather):Route.Auto };
             estimate.Orders.Add(order);

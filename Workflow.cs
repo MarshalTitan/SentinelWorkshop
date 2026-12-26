@@ -54,7 +54,7 @@ internal sealed partial class Feature
             // Older installations still allow the local idle confirmation. A live conflict always wins.
             if (state==null)
             {
-                if (handoff || !confirmedIdle) return false;
+                if (handoff || ActiveLeves!=null || !confirmedIdle) return false;
                 continue;
             }
             if (state.Phase is not ("Idle" or "Paused" or "Waiting")) return false;

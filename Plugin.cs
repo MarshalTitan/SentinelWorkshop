@@ -136,7 +136,7 @@ internal sealed partial class Feature : IDisposable
         Book = id == 0 ? null : settings.Open(id);
         if (Book?.Leves is {} pending && pending.State is "Queued" or "Running")
             pending.Set("Paused","Recheck the Leves queue, inventory and outstanding work before resuming.");
-        stockHints.Clear();
+        stockHints.Clear();stockHintExpiry=0;saddleChecked.Clear();
         notice = "";
         tickAt = 0;
         ResetView();

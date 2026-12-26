@@ -229,6 +229,9 @@ internal sealed partial class Feature
             signals?.Emit(interrupted!=Guid.Empty ? SignalKind.UnexpectedStop : text=="Paused" ? SignalKind.Paused :
                 session==null ? SignalKind.ActivityCompleted : SignalKind.Cancelled);
         }
+        // Never close a user-owned storage window or interfere with an outstanding transfer.
+        if(OwnSaddle && moving==null && Live && !Unsafe)try { CloseSaddle(); } catch { }
+        saddleId=0;saddleRequested=0;
         running=automaticOrder=false;
         stockMissingAt=transitionAt=settleUntil=0;
         completedRecipe=0;
@@ -252,7 +255,7 @@ internal sealed partial class Feature
         if (!was) return;
         if (ActiveLeves is {} batch)
             batch.Set(text is "Paused" or "Unloaded" or "Signed out" or "Stopped" ? "Paused":"Blocked",text);
-        if(engine!=null)engine.ReservedHq=null;
+        if(engine!=null)engine.ReservedHq=engine.ReservedNq=null;
         Status(text); Changed();
     }
     private void FinishOrder(Journal j, Order o, string reason)
@@ -401,6 +404,7 @@ internal sealed partial class Feature
             Craft(j,order,craft,now); return;
         }
         if (moving is {} transfer) { VerifyMove(transfer,now); return; }
+        if(OwnSaddle && SaddleTransition(now))return;
         if (completedRecipe!=0)
         {
             // Allow the native log to return. A close request is final for
@@ -465,6 +469,18 @@ internal sealed partial class Feature
         }
         if (Plan.Left(order,stock,formula)==0) { FinishOrder(j,order,"Order complete"); return; }
         if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0))) { Stop("Inventory reserve reached."); return; }
+        if(ActiveLeves is { Request.Storage:true } && j.AutoStorage && plan.Needs.Count>0)
+        {
+            // Reuse an intermediate held in storage before acquiring its raw inputs.
+            foreach(var n in plan.Needs.Values.Where(x=>x.Planned>0 && x.Total>x.Held))
+            {
+                if(j.Sources.GetValueOrDefault(n.Item)?.Method is not (null or Route.Auto))continue;
+                var found=StockHint(n.Item);
+                var source=found.Saddle>0 && !saddleChecked.Contains(n.Item)?Route.Saddlebag:
+                    found.Retainer>0?Route.Retainer:Route.Auto;
+                if(source!=Route.Auto && Withdraw(j,new Need(n.Item){Route=source,Short=n.Total-n.Held},now))return;
+            }
+        }
         var missing=plan.Needs.Values.Where(n=>n.Short>0).ToArray();
         if(ActiveLeves is {} active && missing.Length>0)
         {
@@ -475,7 +491,7 @@ internal sealed partial class Feature
                 if(active.Request.Storage && j.AutoStorage)
                 {
                     var hints=StockHint(n.Item);
-                    if(hints.Saddle>0) n.Route=Route.Saddlebag;
+                    if(hints.Saddle>0 && !saddleChecked.Contains(n.Item)) n.Route=Route.Saddlebag;
                     else if(hints.Retainer>0)n.Route=Route.Retainer;
                     if(n.Route!=Route.Auto)continue;
                 }
@@ -487,6 +503,7 @@ internal sealed partial class Feature
             }
             missing=missing.OrderByDescending(n=>n.Route is Route.Saddlebag or Route.Retainer).ToArray();
         }
+        if(OwnSaddle && !missing.Any(n=>n.Route==Route.Saddlebag) && CloseSaddle())return;
         if (missing.Length>0)
         {
             var storageNeed = condition[OccupiedSummoningBell]?missing.FirstOrDefault(x=>x.Route==Route.Retainer):
@@ -542,7 +559,16 @@ internal sealed partial class Feature
         if (step.Final && order.RequireHq && !step.Recipe.Hq) { Stop("Recipe cannot be HQ."); return; }
         var yield = step.Recipe.Collectable?step.Recipe.Yield:1;
         if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0),yield)) {Stop("Insufficient room for this synthesis.");return;}
-        if(engine!=null)engine.ReservedHq=ActiveLeves?.HqFloor;
+        if(engine!=null)
+        {
+            var batch=ActiveLeves;
+            engine.ReservedHq=batch?.HqFloor;
+            engine.ReservedNq=null;
+            if(batch?.Request.RequireHq==true)
+                engine.ReservedHq=batch.Goals.ToDictionary(x=>x.Key,x=>x.Value+batch.ProductReserve.GetValueOrDefault(x.Key));
+            if(batch?.Request.PreserveHq==true)
+                engine.ReservedNq=batch.Goals.ToDictionary(x=>x.Key,x=>x.Value+batch.ProductReserve.GetValueOrDefault(x.Key));
+        }
         craftGoal=CraftGoal.For(order,step,j.Craft,farm?.Tier??0,deliveryEnabled?deliveryTier:0);
         baseline.Clear();craftStarted=now;
         foreach(var part in step.Recipe.Parts)baseline[part.Item]=stock.Count(part.Item);

@@ -13,7 +13,7 @@ internal sealed partial class Feature
     private bool startingBatch, batchCall;
     private long lastLevePoll;
     private LeveBatch? ActiveLeves => Book?.Leves is { Attached:true } batch ? batch : null;
-    private readonly Dictionary<uint,(long Until,long Retainer,long Saddle)> stockHints=[];
+
 
     private void ConnectBatches(IDalamudPluginInterface game)
     {
@@ -34,7 +34,7 @@ internal sealed partial class Feature
     }
 
     internal static string LeveResponse(Guid id,string state,string message,int done=0,int total=0,int spent=0,
-        int seconds=0,int cost=-1,LeveEstimate? estimate=null,object[]? materials=null)
+        int seconds=0,int cost=-1,LeveEstimate? estimate=null,object[]? materials=null,object[]? reserved=null)
     {
         return JsonSerializer.Serialize(new
         {
@@ -42,34 +42,11 @@ internal sealed partial class Feature
             Missing=Math.Max(0,total-done),Crafts=estimate?.Plan.Crafts??0,
             HasRecipe=estimate?.HasRecipe??true,Blocked=state=="Blocked" || estimate?.Error.Length>0,
             SupportJob=estimate?.SupportJob??0,SupportLevel=estimate?.SupportLevel??0,
-            Materials=materials??[]
+            Materials=materials??[],Reserved=reserved??[]
         });
     }
     internal static string DescribeBatch(LeveBatch batch) => LeveResponse(batch.Request.Id,batch.State,batch.Message,
         batch.Done,batch.Total,batch.Spent,batch.Seconds,batch.Cost);
-
-    private (long Retainer,long Saddle) StockHint(uint item)
-    {
-        var now=Environment.TickCount64;
-        if(stockHints.TryGetValue(item,out var prior) && now<prior.Until)return (prior.Retainer,prior.Saddle);
-        long stored=-1,saddle=-1;
-        try
-        {
-            if(Loaded("SentinelInventory"))
-            {
-                var raw=Gate<string,uint>(SentinelCore.Ipc.Production.Stock,item);
-                if(raw.Length is >1 and <=100000 && JsonSerializer.Deserialize<Stored[]>(raw) is {} rows)
-                {
-                    stored=rows.Where(x=>x.Count>0 && x.Location.StartsWith("Retainer ",StringComparison.Ordinal)).Sum(x=>x.Count);
-                    saddle=rows.Where(x=>x.Count>0 && x.Location.Contains("saddlebag",StringComparison.OrdinalIgnoreCase)).Sum(x=>x.Count);
-                }
-            }
-        }
-        catch { stored=saddle=-1; }
-        if(stockHints.Count>=1024)stockHints.Clear();
-        stockHints[item]=(now+10000,stored,saddle);
-        return(stored,saddle);
-    }
 
     private int LeveLevel(uint job) => player!.GetClassJobLevel(data!.GetExcelSheet<ClassJob>().GetRow(job));
     private int Stack(uint item) => (int)Math.Max(1u,data!.GetExcelSheet<Item>().GetRowOrDefault(item)?.StackSize??1u);
@@ -87,19 +64,18 @@ internal sealed partial class Feature
         // Other pending orders keep their currently allocated materials. Never credit
         // remembered remote stock until a checked transfer has changed the bag count.
         var reserved=new Dictionary<uint,int>();
-        if(j.Orders.Count>0 && j.Leves?.Request.Id!=input.Id)
+        if(j.Leves?.Request.Id!=input.Id)
         {
             var local=Plan.Build(catalog,j,bags);
             if(local.Error.Length>0)return LeveResponse(input.Id,"Blocked","Resolve the existing Workshop plan first.");
-            reserved=local.Needs.ToDictionary(x=>x.Key,x=>x.Value.Held);
-            foreach(var o in j.Orders)
-                if(catalog.All.TryGetValue(o.Recipe,out var row))
-                    reserved[row.Item]=Math.Min(bags.Count(row.Item),reserved.GetValueOrDefault(row.Item)+(o.Maintain?o.Quantity:o.Done));
+            reserved=Reserved(catalog,j,bags,local);
             var free=new Stock{Slots=bags.Slots,Condition=bags.Condition,Bags=new(bags.Bags),Hq=new(bags.Hq)};
             foreach(var (item,count) in reserved)
             {
-                free.Bags[item]=Math.Max(0,bags.Count(item)-count);
-                free.Hq[item]=Math.Max(0,bags.Hq.GetValueOrDefault(item)-count);
+                // Plan.Build separately applies the user's minimum-to-keep floor.
+                var extra=Math.Max(0,count-Math.Max(0,j.Sources.GetValueOrDefault(item)?.Keep??0));
+                free.Bags[item]=Math.Max(0,bags.Count(item)-extra);
+                free.Hq[item]=Math.Min(free.Bags[item],Math.Max(0,bags.Hq.GetValueOrDefault(item)-(input.PreserveHq?0:extra)));
             }
             bags=free;
         }
@@ -110,10 +86,13 @@ internal sealed partial class Feature
             var storage=StockHint(n.Item);
             long stored=storage.Saddle<0 || storage.Retainer<0?-1:storage.Saddle+storage.Retainer;
             return (object)new {n.Item,Name=Clean(catalog.Name(n.Item)),Required=n.Total,n.Held,Stored=stored,
-                Reserved=reserved.GetValueOrDefault(n.Item),n.Short,Route=n.Route.ToString(),n.Planned};
+                Reserved=reserved.GetValueOrDefault(n.Item),n.Short,Route=n.Route.ToString(),n.Planned,
+                StoredHq=storage.Hq,StoredNq=storage.Nq,Cached=storage.Cached,ObservedUnix=storage.Observed};
         }).ToArray();
         return LeveResponse(input.Id,"Preview",estimate.Error.Length>0?estimate.Error:"Estimated from current inventory and recipe yields.",
-            batch.Done,batch.Total,0,estimate.Seconds,estimate.Cost,estimate,materials);
+            batch.Done,batch.Total,0,estimate.Seconds,estimate.Cost,estimate,materials,
+            reserved.Where(x=>x.Value>0 && batch.Goals.ContainsKey(x.Key))
+                .Select(x=>(object)new { Item=x.Key,Quantity=x.Value }).ToArray());
     }
 
     private string LeveCall(string raw)
@@ -156,6 +135,7 @@ internal sealed partial class Feature
             {
                 if(action!="Start")return LeveResponse(id,"Unknown","No saved Workshop receipt. Verify carried stock.");
                 if(!j.AllowLeveOrders)return LeveResponse(id,"Blocked","Enable Leves batches under Workshop → Plugins.");
+                if(j.Pending!=null && j.Orders.Count==0)return LeveResponse(id,"Blocked","Resolve the outstanding Workshop exchange receipt.");
                 if(!Live || Unsafe || index!=null || saveFailed || engine==null || !LoadedLeveProvider() || ReadStock() is not {} current)
                     return LeveResponse(id,"Blocked","Wait for current inventory, recipe data and a live Leves provider.");
                 j.Leves=batch=LeveBatch.Create(request!,current);
@@ -173,7 +153,7 @@ internal sealed partial class Feature
             }
             else if((action=="Resume" && !running || batch.State=="Queued") && !running &&
                      (batch.Attached || j.Orders.Count==0))
-                return ActivateBatch(j,batch);
+                return ActivateBatch(j,batch,action=="Start");
             else if(action=="Resume" && !batch.Attached && batch.State=="Paused")
             {
                 batch.Set("Queued","Waiting for local production orders.");
@@ -207,10 +187,12 @@ internal sealed partial class Feature
         return LeveResponse(batch.Request.Id,state,reason,batch.Done,batch.Total,batch.Spent);
     }
 
-    private string ActivateBatch(Journal j,LeveBatch batch)
+    private string ActivateBatch(Journal j,LeveBatch batch,bool fresh)
     {
         string Block(string reason)
         {
+            // Leves retires unsuccessful first submissions and may select another leve.
+            if(fresh && !running && j.Pending==null)return FinishBatch(j,batch,"Blocked",reason);
             batch.Set("Blocked",reason);Persist();
             return DescribeBatch(batch);
         }
@@ -235,6 +217,7 @@ internal sealed partial class Feature
             batch.LastGil=Gil();
             stock=bags;dirty=true;tickAt=0;
             if(!Persist())return Block("Workshop could not checkpoint the batch.");
+            saddleChecked.Clear();
             startingBatch=true;
             Start(j);
             if(!running)return Block("Workshop could not start. Check gear, permissions and activity ownership.");
@@ -256,7 +239,7 @@ internal sealed partial class Feature
 
     private bool WatchBatch(Journal j,LeveBatch batch,long now)
     {
-        if(!j.AllowLeveOrders || !Loaded("SentinelLeves") || now-lastLevePoll>180000)
+        if(!j.AllowLeveOrders || invalidate && !LoadedLeveProvider() || !Loaded("SentinelLeves") || now-lastLevePoll>120000)
         { Stop("Leves coordination interrupted. Verify the active workflow before resuming.");return true; }
         if(j.Orders.FirstOrDefault()?.Batch!=batch.Request.Id)
         { Stop("Leves ownership changed. Review the queue.");return true; }

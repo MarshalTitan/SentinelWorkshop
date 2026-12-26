@@ -76,6 +76,26 @@ internal static class LeveBatchTests
         }
         stock.Bags[200]=180;
         Check(Estimate().Orders.Count==0 && b.Done==180,"resume from verified stock avoids duplicate crafting");
+        var observations=StockObservation.Read([
+            new(200,"Inventory 1",60,12,false,1000),new(200,"Premium saddlebag 1",3,5,false,1000),
+            new(200,"Retainer 1 · bag 1",20,2,true,960),new(200,"Retainer 1 · equipped",1,0,false,1000)]);
+        Check(observations[200] is {Saddle:8,Retainer:22,Cached:22,Observed:960,Nq:23,Hq:7},
+            "separate remote stock, timestamps, quality and caches, exclude equipment and bags");
+        Check(StockObservation.Read([new(200,"Retainer 1 · bag 1",-1,1,true,20)]).Count==0,"ignore invalid observations");
+        var kept=new Journal { Orders=[new(){ Recipe=4,Quantity=9 }] };
+        kept.Sources[300]=new(){Keep=1};
+        var reservations=Feature.Reserved(catalog,kept,stock,Plan.Build(catalog,kept,stock));
+        Check(reservations[300]==1 && reservations[2]==6,"existing subcraft stock, floors and shards reserved once");
+        Check(Estimate(LeveBatch.Create(input with {Items=[new(700,5)],RequireHq=true},stock)).Orders.Single()
+            is {RequireHq:false,Quantity:5},"gathered products have no HQ requirement");
+        journal.Sources[200]=new(){Keep=7};
+        Check(Estimate().Orders.Single().Quantity==187 && b.Done==173,"final target preserves the protected minimum");
+        journal.Sources[200].Protected=true;
+        Check(Estimate().Error.Contains("Protected"),"protected final products cannot be submitted");
+        var sample=System.Text.Json.JsonSerializer.Deserialize<LeveSpec>(
+            System.Text.Json.JsonSerializer.Serialize(new {Id=input.Id.ToString("D"),Character=123456,Action="Start",
+                input.Items,input.Gather,input.MaxGil,input.MinGil,input.Job,input.Target}));
+        Check(sample!=null && input.Same(sample),"Leves JSON request and journal identity interoperate");
         Console.WriteLine($"PASS {passed} Leves handoff, stock, crafting, budgeting, recovery and progression checks.");
     }
 }

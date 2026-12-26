@@ -48,7 +48,15 @@ internal sealed partial class Feature
             if (editable)
             {
                 if (page==4) Switch(c,y,"Gather missing ingredients on Start and Resume",ref j.AutoGather);
-                else Switch(c,y,"Retrieve verified whole stacks",ref j.AutoStorage);
+                else
+                {
+                    Switch(c,y,"Retrieve verified whole stacks",ref j.AutoStorage);
+                    if(j.AutoStorage)
+                    {
+                        y+=56;
+                        Switch(c,y,"Open saddlebags for linked Leves batches",ref j.OpenLeveSaddle);
+                    }
+                }
             }
             else if (page==4) Hint(c,y+22,"Gathering "+(automaticOrder||j.AutoGather?"on":"off")+"   ·   "+j.Last,Gold);
             else Hint(c,y+22,j.Last,Gold);
