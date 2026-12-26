@@ -1,8 +1,10 @@
 # Sentinel Workshop
 
-## Navigation in 0.2.1.0
+## MappingTheRealm in 0.2.1.1
 
-For built-in movement, open **Plugins → Copy Puni.sh repo** and add `https://love.puni.sh/ment.json` to Dalamud. Install [MappingTheRealm](https://github.com/PunishXIV/MappingTheRealm) (MTR) 2.0+ and use **Test MTR**. Check the provider version, IPC and mesh readiness. No bridge is needed for Workshop’s own routes.
+Workshop uses MappingTheRealm for built-in gathering, local monster approaches, appraisal and scrip trips. Use **Test MTR** on the card to refresh its connection status. Built-in routes need no compatibility bridge.
+
+Open **Plugins → MappingTheRealm**. If MTR is missing, use **Copy Puni.sh repository** to add `https://love.puni.sh/ment.json` to Dalamud and install [MappingTheRealm](https://github.com/PunishXIV/MappingTheRealm) 2.0 or later. Once installed, the card shows **Open Settings** and indicates when MTR needs enabling or updating in Dalamud.
 
 - Built-in gathering checks the node identity, ground position and path before approaching. Mounted routes consider flight readiness and landing support. Local monster approaches stop within the configured range.
 - Workshop reserves movement for each gathering, hunting, delivery or travel leg. It releases control for maintenance, crafting and Exchange transactions. Appraisal and scrip trips retain live NPC, menu, currency and inventory checks. Synthesis and shopping approvals are unchanged.

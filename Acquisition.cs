@@ -248,7 +248,7 @@ internal sealed partial class Feature
         skills=j.Actions.Split([',',' '],StringSplitOptions.RemoveEmptyEntries).Select(x=>uint.TryParse(x,out var id)?id:0).ToArray();
         if (skills.Length is 0 or >12 || skills.Any(x=>x==0 || data!.GetExcelSheet<GameAction>().GetRowOrDefault(x) is not { CanTargetHostile:true, IsPvP:false }))
         { Stop("Enter up to 12 valid hostile PvE actions in priority order."); return; }
-        if (j.Approach && !nav.Compatible) { Stop("Enable MappingTheRealm for approaches. "+nav.Status); return; }
+        if (j.Approach && !nav.Compatible) { Stop("Check MappingTheRealm on the Plugins page before approaching targets. "+nav.Status); return; }
         if (j.Approach && !ReserveTravel("Material hunt")) return;
         huntName=monster; huntId=n.Item; huntMap=client!.MapId; huntAt=now; huntNext=0;
         huntPrev=stock.Count(huntId); huntTarget=checked(huntPrev+n.Short); attempts=0; mobId=0;
