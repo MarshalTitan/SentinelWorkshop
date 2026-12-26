@@ -6,7 +6,7 @@ internal enum NextStage { Gather, Supply, Travel, EnterInn, NeedLifestream, Wait
 internal readonly record struct ProductionRoute(bool Gather, bool Inn)
 {
     internal static ProductionRoute For(Journal options, bool automaticOrder) =>
-        options.Leves is {Attached:true} batch ? new(batch.Request.Gather, true)
+        options.Leves is {Attached:true} batch ? new(batch.Request.Gather, batch.Request.Teleport)
             : new(automaticOrder || options.AutoGather, automaticOrder || options.AutoInn);
 
     // The old Step.Crafts is a plan, never authority for another synthesis.

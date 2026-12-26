@@ -17,6 +17,8 @@ public sealed record LeveSpec
     public bool Hunt { get; init; }
     public bool Storage { get; init; }
     public bool Buy { get; init; }
+    public bool Teleport { get; init; }
+    public int Fare { get; init; }
     public int MaxGil { get; init; }
     public int MinGil { get; init; }
     public int Job { get; init; }
@@ -25,7 +27,7 @@ public sealed record LeveSpec
     internal bool Valid => Id!=Guid.Empty && Items is {Length:>0 and <=128} &&
         Items.All(x=>x!=null && x.Item is >19 and <500000 && x.Quantity is >0 and <=999999) &&
         Items.GroupBy(x=>x.Item).All(g=>g.Sum(x=>(long)x.Quantity)<=999999) &&
-        !(RequireHq && PreserveHq) && MaxGil>=0 && MinGil>=0 &&
+        !(RequireHq && PreserveHq) && Fare is >=0 and <=99999 && MaxGil>=0 && MinGil>=0 &&
         (Job==0 && Target==0 || Job is >=8 and <=18 && Target is >=0 and <=255);
     internal bool Same(LeveSpec request) => request.Items!=null && this == (request with {Items=Items}) &&
         Items.OrderBy(x=>x.Item).ThenBy(x=>x.Leve).ThenBy(x=>x.Quantity)
@@ -41,7 +43,7 @@ public sealed class LeveBatch
 {
     public LeveSpec Request = new();
     public string State = "Queued", Message = "Waiting for the Workshop queue.";
-    public int Spent, Charged;
+    public int Spent, Charged, PurchaseFloor;
     public long? LastGil;
     public int Done, Total, Seconds, Cost=-1;
     public Dictionary<uint,int> Goals=[], HqFloor=[];
@@ -58,6 +60,8 @@ public sealed class LeveBatch
     internal int Progress(Stock stock) => Goals.Sum(x=>Math.Min(x.Value,Math.Max(0,Eligible(stock,x.Key)-ProductReserve.GetValueOrDefault(x.Key))));
     internal bool CanSpend(long price,long balance) => price>=0 && balance>=price && Spent>=0 &&
         price<=Request.MaxGil-Math.Max(Charged,Spent) && balance-price>=Request.MinGil;
+    internal bool CanTravel(long fare,long gil) =>
+        Request.Teleport && fare<=Request.Fare && CanSpend(fare,gil);
     internal void ObserveGil(long gil)
     {
         // Only account outgoing deltas. Income cannot finance a second purchase.
@@ -76,6 +80,37 @@ public sealed partial class Journal
     // One multi-item handoff can wait behind any number of local orders.
     public LeveBatch? Leves;
     public List<LeveReceipt> LeveReceipts=[];
+    // Leves saves its ID before Start. An interruption at that point can
+    // leave neither an active batch nor a receipt. Only explicit Cancel may
+    // retire such an ID. Ordinary orders are unrelated and must not be touched.
+    internal LeveReceipt? ResolveReceipt(Guid id,string action,bool saved,
+        Func<bool> available,Func<bool> checkpoint)
+    {
+        var previous=LeveReceipts.Find(r=>r.Id==id);
+        LeveReceipt Unknown()=>new(id,"Unknown","Cancellation not confirmed. Check Workshop storage and pending orders.",0,0,0);
+        if(previous!=null && !saved)return Unknown();
+        if(action!="Cancel" || previous!=null && previous.State!="Blocked")return previous;
+        // A live blocked order has its own cancellation checks and Exchange
+        // reconciliation. Do not mistake it for a retired first submission.
+        if(Leves!=null)return previous;
+        if(id==Guid.Empty || !saved || Pending!=null || Orders.Any(o=>o.Batch!=Guid.Empty) || !available())
+            return Unknown();
+        var closed=new LeveReceipt(id,"Cancelled","No active production for this request. Cancellation recorded.",
+            previous?.Done??0,previous?.Total??0,previous?.Spent??0);
+        var before=LeveReceipts;
+        LeveReceipts=[closed,..before.Where(r=>r.Id!=id).Take(127)];
+        bool stored=false;
+        try
+        {
+            stored=checkpoint();
+            return stored?closed:Unknown();
+        }
+        finally
+        {
+            // A failed write must not turn a later poll into an acknowledgement.
+            if(!stored)LeveReceipts=before;
+        }
+    }
     internal void CloseBatch(LeveBatch batch,string state,string reason)
     {
         if(Leves!=batch)return;

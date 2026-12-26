@@ -127,7 +127,16 @@ internal sealed partial class Feature
                     return LeveResponse(id,"Unknown","Waiting for Workshop inventory and recipes.");
                 return PreviewLeves(j,bags,request!);
             }
-            if(j.LeveReceipts.Find(x=>x.Id==id) is {} receipt)
+            bool ConfirmJournal()=>Live && !Unsafe && index==null && engine!=null && !saveFailed &&
+                Book==j && LoadedLeveProvider() && ReadStock()!=null;
+            bool SaveReceipt()
+            {
+                // Do not invoke Persist's production stop on an unrelated local order.
+                SaveSoon();
+                Flush();
+                return !saveFailed;
+            }
+            if(j.ResolveReceipt(id,action,!saveFailed,ConfirmJournal,SaveReceipt) is {} receipt)
                 return LeveResponse(id,receipt.State,receipt.Message,receipt.Done,receipt.Total,receipt.Spent);
             var batch=j.Leves;
             if(batch!=null && batch.Request.Id!=id)
@@ -277,6 +286,8 @@ internal sealed partial class Feature
     private unsafe bool ApproveTravel(uint aetheryte)
     {
         if(ActiveLeves is not {} batch)return true;
+        if(!batch.Request.Teleport)
+        { Stop("Travel is disabled in Leves. Enter the required area manually.");return false; }
         var agent=Telepo.Instance();
         var list=agent==null?null:agent->UpdateAetheryteList();
         long maximum=-1;
@@ -286,10 +297,10 @@ internal sealed partial class Feature
                 if(entry.SubIndex!=0 || entry.Plot!=0 || entry.Ward!=0 || entry.IsSharedHouse || entry.IsApartment)continue;
                 if(aetheryte==0 || entry.AetheryteId==aetheryte)maximum=Math.Max(maximum,entry.GilCost);
             }
-        if(maximum<0 || !batch.CanSpend(maximum,Gil()))
+        if(!batch.CanTravel(maximum,Gil()))
         {
-            Stop(aetheryte==0?"Cannot reserve a safe inn fare. Enter the inn manually or adjust the Leves budget.":
-                "Selected gathering teleport exceeds the Leves budget or fare data is unavailable.");
+            Stop(aetheryte==0?"Cannot guarantee the inn fare within the teleport and spending limits. Enter the inn manually.":
+                "Gathering teleport exceeds the fare or spending limit, or the cost is unknown.");
             return false;
         }
         batch.Charged=checked(Math.Max(batch.Charged,batch.Spent)+(int)maximum);

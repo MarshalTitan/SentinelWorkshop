@@ -545,7 +545,8 @@ internal sealed partial class Feature
         {
             case NextStage.Travel: Travel(farm?.Inn ?? j.Inn,now); return;
             case NextStage.EnterInn:
-                lease.Release(); Status("Inn travel off. Choose Gather + craft or enter an inn."); return;
+                lease.Release(); Status(ActiveLeves!=null?"Leves travel is off. Enter an inn manually.":
+                    "Inn travel off. Choose Gather + craft or enter an inn."); return;
             case NextStage.NeedLifestream:
                 lease.Release(); Status("Load Lifestream for inn travel or enter an inn."); return;
             case NextStage.WaitForArtisan:

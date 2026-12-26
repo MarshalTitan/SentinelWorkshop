@@ -139,8 +139,8 @@ internal sealed partial class Feature
             if (StartNative(list,now)) return true;
             if (provider==1 || !Loaded("GatherBuddyReborn")) return false;
         }
-        if (ActiveLeves is {} linked && (linked.Request.MaxGil<999999999 || linked.Request.MinGil!=0))
-        { gatherHint="GatherBuddy cannot guarantee a spending cap. Use a local route or prepare the materials manually."; return false; }
+        if (ActiveLeves!=null)
+        { gatherHint="GatherBuddy cannot enforce Leves travel limits. Use a supported built-in route or prepare this item separately."; return false; }
         if (!Loaded("GatherBuddyReborn"))
         { gatherHint="GatherBuddy Reborn is unavailable."; return false; }
         if (now<gatherRetryAt) return false;

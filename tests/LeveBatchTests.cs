@@ -71,6 +71,34 @@ internal static class LeveBatchTests
         Check(b.Spent==65 && b.CanSpend(35,125) && !b.CanSpend(36,125),"income cannot reset spending");
         b.Charged=80;
         Check(!b.CanSpend(21,125),"in-flight travel and vendor authorization");
+        Check(!b.CanTravel(0,500),"legacy and disabled requests cannot travel even for free");
+        var journey=LeveBatch.Create(input with {Teleport=true,Fare=60},stock);
+        Check(journey.CanTravel(60,80) && !journey.CanTravel(61,1000) && !journey.CanTravel(-1,1000) &&
+            !journey.CanTravel(60,79),"per-teleport cap, unknown fare and minimum balance");
+        journey.Charged=45;
+        Check(!journey.CanTravel(60,1000) && journey.CanTravel(55,1000),"total budget also applies to each journey");
+        Check(!(input with {Fare=-1}).Valid && !(input with {Fare=100000}).Valid &&
+            !input.Same(input with {Teleport=true}) && !input.Same(input with {Fare=1000}),"travel permissions and batch identity");
+        Check(LeveBatch.Create(input with {Teleport=true,Fare=0},stock).CanTravel(0,20),"free journeys with explicit permission");
+        var route=new Journal { Leves=LeveBatch.Create(input,stock), AutoInn=true };
+        route.Leves.Attached=true;
+        Check(!ProductionRoute.For(route,true).Inn,"Workshop options cannot override denied teleport permission");
+        foreach(bool observed in new[]{false,true})
+        {
+            var order=new Order {Batch=input.Id,Recipe=1};
+            var wish=new Wish {Item=501,Currency=1,Limit=50};
+            var claim=new Ticket(Guid.NewGuid(),wish.Id,order.Id,wish.Item,1,5,25,false);
+            var owner=LeveBatch.Create(input,stock);
+            owner.Attached=true;owner.Spent=observed?40:15;owner.PurchaseFloor=40;owner.Charged=40;owner.LastGil=200;
+            var withTicket=new Journal{Leves=owner,Orders=[order],Pending=claim};
+            withTicket.Lists[0].Items.Add(wish);
+            var ledger=JsonConvert.DeserializeObject<Journal>(JsonConvert.SerializeObject(withTicket))!;
+            var paid=new Reply("Completed","",claim.Id,175,null,5,25,0,null,0,false,wish.Item,1,false,0,true);
+            Check(!Reconcile.Apply(ledger,paid with {Id=Guid.NewGuid()},null) && ledger.Leves!.Spent==owner.Spent,
+                "unmatched vendor receipt never credits the order");
+            Check(Reconcile.Apply(ledger,paid,null) && !Reconcile.Apply(ledger,paid,null) &&
+                ledger.Leves is {Spent:40,PurchaseFloor:0,LastGil:null},"paused purchase counted once across reload and observed debit");
+        }
         var saved=JsonConvert.DeserializeObject<Journal>("{}")!;
         Check(saved.Leves==null && !saved.AllowLeveOrders && saved.LeveReceipts.Count==0,"old settings migrate opt-in");
         var local=new Order{Recipe=4,Quantity=2};
@@ -83,6 +111,39 @@ internal static class LeveBatchTests
         Check(journal.Orders.SequenceEqual([local]) && journal.LeveReceipts.Single().Id==input.Id,"cancel only owned work");
         journal.CloseBatch(b,"Cancelled","Cancelled");
         Check(journal.LeveReceipts.Count==1,"duplicate cancellation");
+        var orphan=Guid.NewGuid();
+        var recovery=new Journal {Orders=[local]};
+        int saves=0;
+        LeveReceipt? Recover(string verb="Cancel",bool healthy=true,bool loaded=true,bool write=true)=>
+            recovery.ResolveReceipt(orphan,verb,healthy,()=>loaded,()=>{saves++;return write;});
+        Check(Recover("Status")==null && Recover("Pause")==null && Recover("Resume")==null && Recover("Start")==null &&
+            saves==0 && recovery.LeveReceipts.Count==0,"never infer cancellation from missing, status, pause, retry or resume");
+        Check(Recover(healthy:false)?.State=="Unknown" && Recover(loaded:false)?.State=="Unknown" && saves==0,
+            "unavailable journal never creates a receipt");
+        recovery.Pending=new(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),200,1,3,1,false);
+        Check(Recover()?.State=="Unknown" && saves==0,"unresolved Exchange ticket prevents retirement");
+        recovery.Pending=null;
+        recovery.Orders.Add(new(){Batch=Guid.NewGuid()});
+        Check(Recover()?.State=="Unknown" && saves==0,"unreconciled linked order prevents retirement");
+        recovery.Orders.RemoveAt(1);
+        recovery.Leves=LeveBatch.Create(input with {Id=orphan},stock);
+        recovery.Leves.Set("Blocked","Review");
+        Check(Recover()==null && recovery.Leves.State=="Blocked" && saves==0,"active Blocked retains normal cancellation checks");
+        recovery.Leves=null;
+        Check(Recover(write:false)?.State=="Unknown" && Recover("Status")==null && saves==1 && recovery.LeveReceipts.Count==0,
+            "failed cancellation writes cannot appear on a later poll");
+        Check(Recover()?.State=="Cancelled" && recovery.LeveReceipts.Single().Id==orphan &&
+            recovery.Orders.Count==1 && ReferenceEquals(recovery.Orders[0],local) && saves==2,
+            "verified cancellation before submission preserves unrelated work");
+        recovery=JsonConvert.DeserializeObject<Journal>(JsonConvert.SerializeObject(recovery))!;
+        Check(new[]{"Status","Pause","Start","Cancel","Resume"}.All(action=>Recover(action)?.State=="Cancelled") && saves==2,
+            "saved cancellation survives reload, polling and late starts");
+        recovery.LeveReceipts=[new(orphan,"Blocked","Initial refusal",3,12,80)];
+        Check(Recover("Status")?.State=="Blocked" && Recover(write:false)?.State=="Unknown" &&
+            Recover("Status")?.State=="Blocked" && Recover() is {State:"Cancelled",Spent:80,Done:3,Total:12} &&
+            recovery.LeveReceipts.Count==1,"archive rejection atomically and preserve its budget receipt");
+        recovery.LeveReceipts=[new(orphan,"Complete","Done",100,100,80)];
+        Check(Recover()?.State=="Complete" && Recover(healthy:false)?.State=="Unknown","never overwrite a terminal success or expose an unsaved result");
         using(var response=JsonDocument.Parse(Feature.LeveResponse(input.Id,"Preview","Estimate",72,180,0,200,-1,result)))
         {
             var row=response.RootElement;

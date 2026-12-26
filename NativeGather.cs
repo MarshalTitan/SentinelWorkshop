@@ -61,7 +61,7 @@ internal sealed partial class Feature
         int miner = player!.GetClassJobLevel(jobs.GetRow(16));
         int botanist = player.GetClassJobLevel(jobs.GetRow(17));
         uint zone = client!.TerritoryType;
-        bool Unlocked(uint id) => Loaded("Lifestream") && UIState.Instance()!=null && UIState.Instance()->IsAetheryteUnlocked(id);
+        bool Unlocked(uint id) => ActiveLeves?.Request.Teleport!=false && Loaded("Lifestream") && UIState.Instance()!=null && UIState.Instance()->IsAetheryteUnlocked(id);
         gatherHint = "Check gathering levels, attunements and Lifestream.";
         foreach (var need in Projection.Cluster(list,catalog.NativeSites,zone))
         {

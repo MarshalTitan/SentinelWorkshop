@@ -82,7 +82,19 @@ internal static class Reconcile
                 r.Earned != 0 || r.Spent <= 0 || r.Spent > w.Limit-w.Spent) return false;
             w.Purchased = (int)Math.Min(int.MaxValue,(long)w.Purchased+r.Quantity);
             w.Spent += r.Spent;
-            if (ticket.Currency == 1) j.GilSpent += r.Spent;
+            if (ticket.Currency == 1)
+            {
+                j.GilSpent += r.Spent;
+                if(j.Leves is {Attached:true} batch && order?.Batch==batch.Request.Id)
+                {
+                    // The matching receipt can arrive after logout or pause, or
+                    // after the inventory observer already saw this exact debit.
+                    int floor=batch.PurchaseFloor>0 ? batch.PurchaseFloor : Math.Max(batch.Charged,r.Spent);
+                    batch.Spent=Math.Max(batch.Spent,floor);
+                    batch.PurchaseFloor=0;
+                    batch.LastGil=null;
+                }
+            }
             if (s != null)
             {
                 s.Purchases += r.Quantity;
@@ -142,6 +154,7 @@ internal sealed partial class Feature
         {
             if(w.Currency!=1 || !batch.Request.Buy || !batch.CanSpend(cost,balance))
             { marketMessage="Leves requires an authorized gil offer within its remaining budget.";return false; }
+            batch.PurchaseFloor=checked(batch.Spent+(int)cost);
             batch.Charged=checked(Math.Max(batch.Charged,batch.Spent)+(int)cost);
         }
         var t = new Ticket(Guid.NewGuid(),w.Id,order?.Id ?? Guid.Empty,w.Item,w.Currency,qty,(int)cost,false,w.Shop);
