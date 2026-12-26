@@ -1,6 +1,10 @@
 # Sentinel Workshop
 
-## MappingTheRealm in 0.2.1.1
+## Workshop 0.3.0.0
+
+Prepare [Leve deliveries](#leve-deliveries) across crafting jobs. Review the production queue, source rules, settings, rotations and progress either in Workshop or in Sentinel Hub. Both windows operate on the same character journal.
+
+## MappingTheRealm
 
 Workshop uses MappingTheRealm for built-in gathering, local monster approaches, appraisal and scrip trips. Use **Test MTR** on the card to refresh its connection status. Built-in routes need no compatibility bridge.
 
@@ -82,7 +86,7 @@ The planner expands live recipe rows, including shards, crystals and clusters. I
 | Vendor ingredients | Select Exchange on the material and authorize a matching shopping entry with the Order ingredient trigger, correct currency, quantity, spending limit and reserve. Enable approved material requests and set a total gil budget. |
 | Inn travel | Lifestream's local inn shortcut supports a preferred location and optional alternative. Workshop checks arrival independently. Unknown rooms, interruptions or timeouts stop progress. |
 | Repairs | Sentinel Hub Readiness owns automatic repairs. Workshop monitors equipped gear, yields control for repairs and requires an observed recovery before continuing. Grade 8 Dark Matter must cover the damaged pieces and configured reserve. Without Hub, repair manually. |
-| Coordination | Workshop checks S Rank Sentinel, Train, Artisan, GatherBuddy and Lifestream busy providers and uses SentinelCore's shared activity lease. Pause Leves and Scheduler and confirm in Plugins when loaded. They lack a compatible ongoing busy signal. Keep other movement, combat and inventory automation idle throughout production. |
+| Coordination | Workshop checks S Rank Sentinel, Train, Artisan, GatherBuddy and Lifestream busy providers and uses SentinelCore's shared activity lease. Workshop checks the workflow state of Leves and Scheduler. An older provider may need manual idle confirmation for local orders. A linked order requires Leves to stay in its waiting phase. Keep other movement, combat and inventory automation idle throughout production. |
 
 Providers are optional for planning and ordinary crafting. An enabled route may require its specific provider. Use **Plugins** to review dependencies. Atlas can open an ingredient search. Hub supports discovery, dashboard summaries, Quick Launch, settings and Profiles.
 
@@ -126,6 +130,10 @@ After interruption, open **Shopping lists** and check the outstanding transactio
 
 | IPC | Signature and purpose |
 |---|---|
+| `Sentinel.SentinelWorkshop.LeveBatch.v1` | A JSON request and response use a batch GUID and active character. Actions are Preview, Start, Status, Pause, Resume and Cancel. Targets are absolute eligible bag totals. Preview separates quantities held, stored, reserved, planned and short. A negative estimate means unknown. |
+| `Sentinel.SentinelWorkshop.Reserved.v1` | Returns JSON item IDs and protected quantities for the current character. An empty string means inventory or the plan is unavailable. |
+| `Sentinel.SentinelWorkshop.Production.v1` | Returns progress, numeric counters, batch state and a fixed diagnostic category. A counter of −1 means unavailable. |
+| `Sentinel.SentinelWorkshop.DrawHub.v1` | Accepts a page name or an empty string to keep the current page. Returns whether Workshop drew the embedded controls. |
 | `Sentinel.SentinelWorkshop.Summary.v1` | Returns a short production summary for Hub. |
 | `Sentinel.SentinelWorkshop.Lookup.v1` | A result item ID opens matching recipes and returns success. |
 | `Sentinel.SentinelWorkshop.Drops.v1` | A map ID returns JSON sightings with item ID, monster name ID, map, level and map coordinates. |
@@ -135,7 +143,7 @@ After interruption, open **Shopping lists** and check the outstanding transactio
 
 ## Development and validation
 
-Use a clean Windows x64 Git checkout with .NET SDK 11.0.101, the .NET 10 targeting pack and runtime from SDK 10.0.405, Python 3.12, MSVC and Rust 1.94.0. The [workflow](.github/workflows/release.yml) downloads and verifies the [pinned API 15 archive](https://raw.githubusercontent.com/goatcorp/dalamud-distrib/def51a4c46309bc091803ca4b83df5154387699c/latest.zip). Unpack those references into a fresh directory, set DALAMUD_HOME to that location and use the commands below. The check normalizes ZIP metadata and verifies the embedded Git revision. The final package is `bin/Release/SentinelWorkshop/latest.zip`.
+Use a clean Windows x64 Git checkout with .NET SDK 11.0.101, the .NET 10 targeting pack and runtime from SDK 10.0.405, Python 3.12, MSVC and Rust 1.94.0. The [workflow](.github/workflows/release.yml) downloads and verifies the [pinned API 15 archive](https://raw.githubusercontent.com/goatcorp/dalamud-distrib/ab5a79e4759de309924415f2c11ebb7a3f870793/latest.zip). Unpack those references into a fresh directory, set DALAMUD_HOME to that location and use the commands below. The check normalizes ZIP metadata and verifies the embedded Git revision. The final package is `bin/Release/SentinelWorkshop/latest.zip`.
 
 ```powershell
 python .github/package.py prepare
@@ -170,4 +178,10 @@ Hub displays the current order, material coverage, estimated time when available
 
 ### Leve deliveries
 
-A Leves request can open a draft for review. To permit an automatic start, enable **Allow Leves to start production on an empty queue** on the Plugins page for this character and enable the corresponding option in Leves. Workshop requires the other workflows to be idle, paused or waiting on the handoff, refuses to overwrite drafts or orders, and uses the character's existing order settings. Acknowledgment is only acceptance of the request. Verify stock before delivery.
+1. Enable **Plugins → Allow Leves batches after local orders finish** for this character, then enable automatic Workshop production in Leves. Existing draft and single-order requests remain supported. A batch can wait behind your local orders. Start or complete those orders as usual. Only one linked batch can be pending per character.
+2. Choose the required quantity, HQ policy, acquisition permissions and spending limits in Leves. Check your Workshop gearsets, source rules and inn settings. The linked request authorizes crafting job switches and inn travel within budget. A zero Workshop allowance prevents paid trips and purchases. If Workshop cannot verify a safe fare, enter the inn yourself and resume. A pending travel or vendor authorization can continue to count against the budget after an interruption.
+3. Workshop subtracts carried products and allocates materials once across the recipe tree. It checks yields, job levels, available gearsets, inventory reserves and minimum stock. If space is insufficient, reduce the batch in Leves. The preview uses estimated durations and approved vendor prices where available. Stored quantities come from Sentinel Inventory and can include earlier observations. They count as carried only after a verified transfer.
+4. To retrieve storage items, enable storage in both plugins. **Storage → Open saddlebags for linked Leves batches** lets Workshop open and close its own saddlebag window. At a summoning bell, select the appropriate retainer and open its inventory. Only suitable whole stacks fitting the shortfall and reserve can move. Split larger stacks yourself. Retainer selection, equipment and crystal storage remain manual.
+5. Workshop uses eligible built-in gathering routes first with the default provider preference. GatherBuddy controls its own travel spending. Linked orders can delegate only with a maximum of 999,999,999 gil and zero minimum, so prepare unsupported items yourself under a smaller budget. Select monster sources and travel to their area before local farming. A vendor request needs a matching, enabled gil offer and a Workshop material budget. Inspect any Exchange confirmation. Workshop makes no Market Board purchases.
+6. Under **Rotations → Solver and ingredient settings**, choose whether to prefer or require HQ intermediates. **Reserve HQ ingredients for final crafts** limits subcrafts to NQ ingredients even with a custom rotation. Leves can separately protect existing HQ stock. An NQ-only order pauses if a synthesis produces HQ. Workshop revalidates the current stats and ingredients for each craft and checks the actual result before continuing.
+7. Watch progress in **Plugins**, Hub or Leves. Leves retains control of acceptance and delivery. Workshop checks carried products before completing the batch and stops when it observes the selected job reaching the target. After a reload, resume through Leves so it can reconcile the saved batch and bag contents. To abandon a paused batch, resolve any Exchange receipt and use **Cancel Leves batch**. This keeps acquired items and unrelated orders intact.

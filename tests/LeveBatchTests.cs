@@ -42,6 +42,18 @@ internal static class LeveBatchTests
         Check(Estimate(support:30) is {SupportJob:14,SupportLevel:40,Error.Length:>0},"supporting job requirement");
         Check(Estimate(qualified:false).Error.Contains("gearset"),"shared gearset must be usable");
         Check(!b.Reached(_=>75) && b.Reached(_=>76),"craft XP can stop before another production order");
+        journal.Craft.ReserveHqForFinal=true;
+        stock.Hq[500]=10;
+        var reservedTree=Estimate();
+        Check(reservedTree.Plan.Needs[500].Short==20 && journal.Craft.MaterialsFor(new(){Ingredients=3},true)==0 &&
+            journal.Craft.MaterialsFor(null,false)==2,"final-only HQ includes both planning and custom rotation restrictions");
+        journal.Craft.PreferHqSubcrafts=false;
+        Check(CraftGoal.For(reservedTree.Orders.Single(),reservedTree.Plan.Steps.First(),journal.Craft,0,0).Profile==1,
+            "prefer speed for non-strict intermediates");
+        journal.Craft.RequireHqSubcrafts=true;
+        Check(CraftGoal.For(reservedTree.Orders.Single(),reservedTree.Plan.Steps.First(),journal.Craft,0,0).Profile==0,
+            "required HQ takes priority");
+        journal.Craft=new();stock.Hq.Remove(500);
         var both=LeveBatch.Create(input with {Items=[new(200,180),new(600,3)]},stock);
         Check(Estimate(both).Plan.Needs[500].Short==10,"share surplus between orders");
         var high=LeveBatch.Create(input with {RequireHq=true},stock);

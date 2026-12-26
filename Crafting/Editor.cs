@@ -256,8 +256,10 @@ internal sealed partial class CraftEngine
         if (ImGui.CollapsingHeader("Solver and ingredient settings"))
         {
             if (ImGui.Combo("Ingredients",ref config.Ingredients,Materials,Materials.Length)) save();
+            if (ImGui.Checkbox("Prefer HQ subcrafts",ref config.PreferHqSubcrafts)) save();
             if (ImGui.Checkbox("Require 100% HQ subcrafts",ref config.RequireHqSubcrafts)) save();
-            ImGui.TextWrapped("Raphael aims for full quality at each stage. Requiring HQ pauses before an eligible subcraft if the modeled minimum is below full quality. Rotation material overrides still apply.");
+            if (ImGui.Checkbox("Reserve HQ ingredients for final crafts",ref config.ReserveHqForFinal)) save();
+            ImGui.TextWrapped("Requiring HQ takes priority over speed. Reserving HQ limits subcrafts to normal ingredients, including when using custom rotations.");
             if (ImGui.SliderInt("Timeout",ref config.SolverTimeout,5,90,"%d seconds")) save();
             if (ImGui.Checkbox("Allow Raphael after a failed custom simulation", ref config.AllowRaphaelFallback)) save();
             var fallbacks = new[]{"Pause"}.Concat(config.Rotations.Select(x=>x.Name)).ToArray();

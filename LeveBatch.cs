@@ -98,7 +98,7 @@ internal sealed record LeveEstimate
     {
         var estimate=new LeveEstimate();
         var input=batch.Request;
-        var work=new Journal { Sources=source.Sources,Orders=estimate.Orders,Leves=batch,History=source.History,
+        var work=new Journal { Sources=source.Sources,Craft=source.Craft,Orders=estimate.Orders,Leves=batch,History=source.History,
             SecondsPerCraft=source.SecondsPerCraft,SecondsPerGather=source.SecondsPerGather };
         int capacity=0;
         batch.Recipes.Clear();

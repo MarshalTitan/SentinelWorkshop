@@ -251,7 +251,8 @@ internal sealed partial class Feature
 
     private bool WatchBatch(Journal j,LeveBatch batch,long now)
     {
-        if(!j.AllowLeveOrders || invalidate && !LoadedLeveProvider() || !Loaded("SentinelLeves") || now-lastLevePoll>120000)
+        if(!j.AllowLeveOrders || invalidate && !LoadedLeveProvider() || !Loaded("SentinelLeves") || now-lastLevePoll>120000 ||
+            j.Pending!=null && !PeersReady())
         { Stop("Leves coordination interrupted. Verify the active workflow before resuming.",fault:Fault.Ownership);return true; }
         if(j.Orders.FirstOrDefault()?.Batch!=batch.Request.Id)
         { Stop("Leves ownership changed. Review the queue.",fault:Fault.Ownership);return true; }
@@ -259,7 +260,7 @@ internal sealed partial class Feature
         if(batch.Spent>batch.Request.MaxGil || batch.LastGil<batch.Request.MinGil)
         { Stop("Leves spending limit or minimum balance reached.");return true; }
         batch.Done=batch.Progress(stock);
-        if(craft==null && moving==null && !traveling && batch.Reached(LeveLevel))
+        if(j.Pending==null && craft==null && moving==null && !traveling && batch.Reached(LeveLevel))
         {
             // Prevent a same-recipe repeat after XP was granted by synthesis itself.
             if(completedRecipe!=0 && engine?.CompletedLogReady(completedRecipe)==true)

@@ -361,6 +361,7 @@ internal sealed partial class Feature
             stock=state;observedAt=now;
             if (changed || running) { preview=null; Recalculate(j); }
         }
+        if(running && ActiveLeves is {} liveBatch && WatchBatch(j,liveBatch,now))return;
         if (j.Pending!=null)
         {
             lease.Release();
@@ -368,7 +369,6 @@ internal sealed partial class Feature
             return;
         }
         if (!running) { Maintain(j,now);return; }
-        if(ActiveLeves is {} liveBatch && WatchBatch(j,liveBatch,now))return;
         if (client!.IsPvP || condition![BoundByDuty] || condition[BoundByDuty56] || condition[BoundByDuty95] || objects.LocalPlayer.IsDead)
         { Stop("Unavailable while dead, in PvP or in a duty."); return; }
         if (j.Orders.FirstOrDefault() is not {} order || !catalog.All.TryGetValue(order.Recipe,out var formula)

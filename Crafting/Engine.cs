@@ -201,7 +201,7 @@ internal sealed partial class CraftEngine : IDisposable
         triedFallback = false;
         preferred = Custom(rotation);
         rotationName = rotation?.Name ?? "Raphael";
-        preference = config.MaterialsFor(rotation);
+        preference = config.MaterialsFor(rotation,intermediate);
         SelectedHq = null;
         forecast = null;
         key = null;

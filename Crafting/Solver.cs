@@ -15,8 +15,10 @@ public sealed class CraftConfig
     internal const int HqFirst = 2;
     public int Ingredients = HqFirst;
     public bool RequireHqSubcrafts;
+    public bool PreferHqSubcrafts = true, ReserveHqForFinal;
 
-    internal int MaterialsFor(CraftRotation? rotation) =>
+    internal int MaterialsFor(CraftRotation? rotation,bool intermediate=false) =>
+        intermediate && ReserveHqForFinal ? 0 :
         rotation is { Ingredients: >0 } ? rotation.Ingredients-1 : Ingredients;
 }
 

@@ -83,7 +83,7 @@ internal readonly record struct CraftGoal(int Profile, int Target, int MinRating
     internal static CraftGoal For(Order order, Step step, CraftConfig config, int farmTier, int appraisal)
     {
         if (!step.Final)
-            return new(0,0,0,config.RequireHqSubcrafts && step.Recipe.Hq && !step.Recipe.Collectable);
+            return new(config.RequireHqSubcrafts || config.PreferHqSubcrafts ? 0:1,0,0,config.RequireHqSubcrafts && step.Recipe.Hq && !step.Recipe.Collectable);
         if (order.Farm != null && step.Recipe.Collectable)
         {
             // Previous farm orders used the minimum rating as the solve target.
@@ -151,6 +151,7 @@ internal sealed class Plan
         var p = new Plan();
         var available = new Dictionary<uint,int>();
         var extra = new Dictionary<uint,int>();
+        var unusedHigh = new Dictionary<uint,int>();
         var chain = new HashSet<uint>();
         int budget = 32768;
         try
@@ -201,6 +202,21 @@ internal sealed class Plan
                     }
                     n.Total += want;
                     int use = Math.Min(want, owned);
+                    if(j.Craft.ReserveHqForFinal)
+                    {
+                        if(!unusedHigh.TryGetValue(id,out int high))
+                        {
+                            int protectedHigh=0;
+                            if(order.Batch!=Guid.Empty && j.Leves is {} b && b.Request.Id==order.Batch)
+                                protectedHigh=b.Request.RequireHq ? b.Goals.GetValueOrDefault(id)+b.ProductReserve.GetValueOrDefault(id)
+                                    : b.HqFloor.GetValueOrDefault(id);
+                            high=Math.Clamp(s.Hq.GetValueOrDefault(id)-protectedHigh,0,owned);
+                        }
+                        if(!final)use=Math.Min(use,owned-high);
+                        // Mixed final rotations may prefer NQ. Keep a conservative
+                        // remainder here and refresh it from bags after synthesis.
+                        unusedHigh[id]=Math.Min(high,owned-use);
+                    }
                     available[id] = owned - use;
                     n.Held += use;
                     int missing = want - use;
