@@ -13,6 +13,9 @@ internal static class LeveBatchTests
             if(!ok)throw new InvalidOperationException("Leves batch · "+scenario);
             passed++;
         }
+        Check(Feature.PeerReady("Waiting",true) && !Feature.PeerReady("Paused",true) &&
+            !Feature.PeerReady("Idle",true) && !Feature.PeerReady("Running",true) &&
+            !Feature.PeerReady("",true) && Feature.PeerReady("Idle",false),"linked batch requires continued handoff");
         var settings=new Settings();
         var journal=settings.Open(1);
         var catalog=new Recipes();
@@ -81,6 +84,10 @@ internal static class LeveBatchTests
             new(200,"Retainer 1 · bag 1",20,2,true,960),new(200,"Retainer 1 · equipped",1,0,false,1000)]);
         Check(observations[200] is {Saddle:8,Retainer:22,Cached:22,Observed:960,Nq:23,Hq:7},
             "separate remote stock, timestamps, quality and caches, exclude equipment and bags");
+        Check(observations[200].Select(true,false,false)==Route.Saddlebag && observations[200].Select(true,false,true)==Route.Retainer &&
+            observations[200].Select(false,true,true)==Route.Retainer &&
+            new StockObservation(0,1,1,0,0,1).Select(true,false,false)==Route.Auto &&
+            new StockObservation(0,1,0,1,0,1,1).Select(false,true,false)==Route.Auto,"match eligible HQ, NQ and fallback storage");
         Check(StockObservation.Read([new(200,"Retainer 1 · bag 1",-1,1,true,20)]).Count==0,"ignore invalid observations");
         var kept=new Journal { Orders=[new(){ Recipe=4,Quantity=9 }] };
         kept.Sources[300]=new(){Keep=1};

@@ -46,6 +46,8 @@ internal sealed partial class Feature
         var frame=crafting ? engine!.Observed:null;
         var j=Book!;
         return JsonSerializer.Serialize(new { Orders=j.Orders.Count,Crafts=session?.Crafts??-1,
+            Diagnostic=interrupted!=Guid.Empty && j.Orders.FirstOrDefault()?.Id==interrupted ? faultCode.ToString():"None",
+            Batch=j.Leves?.State??"None",Spent=j.Leves?.Spent??-1,Done=j.Leves?.Done??-1,Total=j.Leves?.Total??-1,
             j.LifetimeCrafts,j.LifetimeGathered,Quality=frame?.Quality??-1,MaxQuality=frame?.MaxQuality??-1,
             Progress=frame?.Progress??-1,MaxProgress=frame?.MaxProgress??-1,Durability=frame?.Durability??-1,
             MaxDurability=frame?.MaxDurability??-1,Crafting=crafting,

@@ -13,8 +13,16 @@ public sealed partial class Journal
 }
 
 internal sealed record LeveStored(uint Item,string Location,long Nq,long Hq,bool Cached,long ObservedUnix);
-internal readonly record struct StockObservation(long Retainer,long Saddle,long Nq,long Hq,long Cached,long Observed)
+internal readonly record struct StockObservation(long Retainer,long Saddle,long Nq,long Hq,long Cached,long Observed,long SaddleHq=0)
 {
+    internal Route Select(bool high,bool normal,bool saddleChecked)
+    {
+        if(Saddle<0 || Retainer<0 || high && normal)return Route.Auto;
+        long onMount=high ? SaddleHq : normal ? Saddle-SaddleHq : Saddle;
+        long elsewhere=high ? Hq-SaddleHq : normal ? Nq-(Saddle-SaddleHq) : Retainer;
+        if(!saddleChecked && onMount>0)return Route.Saddlebag;
+        return elsewhere>0 ? Route.Retainer : Route.Auto;
+    }
     internal static Dictionary<uint,StockObservation> Read(IEnumerable<LeveStored> rows)
     {
         var result=new Dictionary<uint,StockObservation>();
@@ -30,7 +38,8 @@ internal readonly record struct StockObservation(long Retainer,long Saddle,long 
             var found=result.GetValueOrDefault(r.Item);
             result[r.Item]=new(found.Retainer+(retainer?count:0),found.Saddle+(saddle?count:0),
                 found.Nq+r.Nq,found.Hq+r.Hq,found.Cached+(r.Cached?count:0),
-                found.Observed==0?r.ObservedUnix:Math.Min(found.Observed,r.ObservedUnix));
+                found.Observed==0?r.ObservedUnix:Math.Min(found.Observed,r.ObservedUnix),
+                found.SaddleHq+(saddle?r.Hq:0));
         }
         return result;
     }
@@ -83,6 +92,41 @@ internal sealed partial class Feature
         if(journal.Leves is {Attached:true} batch)
             foreach(var (item,goal) in batch.Goals)Add(item,goal);
         return held;
+    }
+
+    private Route SuggestedStorage(uint item,bool high=false) =>
+        StockHint(item).Select(high,ActiveLeves?.Request.PreserveHq==true,saddleChecked.Contains(item));
+
+    private bool ProductTransfer(Journal j,LeveBatch batch,Formula product,Order order,long now)
+    {
+        var id=product.Item;
+        var missing=batch.Goals[id]+batch.ProductReserve.GetValueOrDefault(id)-batch.Eligible(stock,id);
+        if(missing<=0)
+        {
+            if(OwnSaddle && CloseSaddle())return true;
+            FinishOrder(j,order,"Delivery stock verified.");
+            return true;
+        }
+        // Gather orders use incremental receipts while the Leves contract is an
+        // absolute bag target. Reconcile a transferred stack before a new route.
+        if(product.Gathered && order.Quantity-order.Done!=missing)
+        {
+            if(missing>order.Quantity){Stop("Product stock changed. Reconcile before resuming.",fault:Fault.ItemMismatch);return true;}
+            order.Done=order.Quantity-missing;
+            Changed();
+        }
+        if(batch.Request.Storage && j.AutoStorage &&
+            j.Sources.GetValueOrDefault(id)?.Method is null or Route.Auto &&
+            data!.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(id)?.EquipSlotCategory.RowId==0)
+        {
+            var source=SuggestedStorage(id,order.RequireHq);
+            if(source!=Route.Auto)
+            {
+                if(OwnSaddle && source!=Route.Saddlebag && CloseSaddle())return true;
+                return Withdraw(j,new Need(id){Route=source,Short=missing},now,order.RequireHq);
+            }
+        }
+        return product.Gathered && OwnSaddle && CloseSaddle();
     }
 
     private long saddleRequested;

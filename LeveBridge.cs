@@ -98,6 +98,7 @@ internal sealed partial class Feature
     private string LeveCall(string raw)
     {
         Guid id=Guid.Empty;
+        bool authorized=false;
         if(batchCall || framework?.IsInFrameworkUpdateThread!=true || !Live || Book==null ||
             raw==null || raw.Length is <2 or >65536)
             return LeveResponse(id,"Unknown","Workshop needs a loaded character on the game thread.");
@@ -143,6 +144,7 @@ internal sealed partial class Feature
             }
             else if(request!=null && !batch.Request.Same(request))
                 return LeveResponse(id,"Blocked","Batch ID already belongs to a different request.");
+            authorized=true;
             lastLevePoll=Environment.TickCount64;
             if(action=="Cancel")return CancelBatch(j,batch);
             if(action=="Pause")
@@ -164,7 +166,17 @@ internal sealed partial class Feature
         }
         catch
         {
-            return LeveResponse(id,"Blocked","Batch state unavailable. Check the Workshop queue and revalidate before retrying.");
+            if(authorized && id!=Guid.Empty && Book?.Leves is {} batch && batch.Request.Id==id)
+            {
+                try
+                {
+                    if(batch.Attached && running)Stop("Leves interrupted. Verify the queue.");
+                    batch.Set("Blocked","Check the Workshop queue and revalidate before retrying.");
+                    Persist();
+                }
+                catch { /* Never report successful activation after an exception. */ }
+            }
+            return LeveResponse(id,"Unknown","Batch state unavailable. Check the Workshop queue and revalidate before retrying.");
         }
         finally { batchCall=false; }
     }
@@ -240,9 +252,9 @@ internal sealed partial class Feature
     private bool WatchBatch(Journal j,LeveBatch batch,long now)
     {
         if(!j.AllowLeveOrders || invalidate && !LoadedLeveProvider() || !Loaded("SentinelLeves") || now-lastLevePoll>120000)
-        { Stop("Leves coordination interrupted. Verify the active workflow before resuming.");return true; }
+        { Stop("Leves coordination interrupted. Verify the active workflow before resuming.",fault:Fault.Ownership);return true; }
         if(j.Orders.FirstOrDefault()?.Batch!=batch.Request.Id)
-        { Stop("Leves ownership changed. Review the queue.");return true; }
+        { Stop("Leves ownership changed. Review the queue.",fault:Fault.Ownership);return true; }
         batch.ObserveGil(Gil());
         if(batch.Spent>batch.Request.MaxGil || batch.LastGil<batch.Request.MinGil)
         { Stop("Leves spending limit or minimum balance reached.");return true; }

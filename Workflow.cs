@@ -57,10 +57,15 @@ internal sealed partial class Feature
                 if (handoff || ActiveLeves!=null || !confirmedIdle) return false;
                 continue;
             }
-            if (state.Phase is not ("Idle" or "Paused" or "Waiting")) return false;
+            if (!PeerReady(state.Phase,ActiveLeves!=null && id=="SentinelLeves")) return false;
         }
         return true;
     }
+
+    // A linked order can only work while Leves is yielding the activity.
+    // An idle Leves after an unexpected plugin reload is not a valid handoff.
+    internal static bool PeerReady(string phase,bool linked) =>
+        phase=="Waiting" || !linked && phase is "Idle" or "Paused";
 
     private Guid suspended, interrupted;
     private bool resumeAutomation;
@@ -73,7 +78,7 @@ internal sealed partial class Feature
     internal WorkflowState Workflow()
     {
         if (Book?.Orders.FirstOrDefault() is not {} order) return new("Idle","Production orders",CanStop:running);
-        bool ready=Live && Book.Pending==null && engine!=null && !saveFailed && index==null && !InTransit && !Unsafe;
+        bool ready=order.Batch==Guid.Empty && Live && Book.Pending==null && engine!=null && !saveFailed && index==null && !InTransit && !Unsafe;
         bool paused=order.Id==suspended || order.Began!=null && Book.Last!="Stopped";
         bool error=order.Id==interrupted;
         var phase=running ? repairHold || !lease.IsHeld ? "Waiting" : "Running" : error ? "Error" : paused ? "Paused" : "Idle";
@@ -85,9 +90,9 @@ internal sealed partial class Feature
         int done=order.Maintain && item!=null ? order.Quantity-Plan.Left(order,stock,item) : order.Done;
         return new(phase,Clean(item?.Name??"Production order",64),
             $"{Stage} · {plan.Needs.Count-missing}/{plan.Needs.Count} materials{quality}",Math.Max(0,done),order.Quantity,
-            seconds,eta,repairHold ? "Hub readiness" : traveling ? "Lifestream" : runId!=null ? "GatherBuddy Reborn" : "",
+            seconds,eta,order.Batch!=Guid.Empty ? "SentinelLeves" : repairHold ? "Hub readiness" : traveling ? "Lifestream" : runId!=null ? "GatherBuddy Reborn" : "",
             error ? "Production interrupted. Review the last entry in Workshop." : "",
-            CanStart:ready && phase=="Idle", CanPause:running && craft==null && Book.Pending==null && !InTransit,
+            CanStart:ready && phase=="Idle", CanPause:running && craft==null && moving==null && huntId==0 && equipJob==0 && Book.Pending==null && !InTransit,
             CanResume:ready && !running && (paused||error), CanStop:running);
     }
 

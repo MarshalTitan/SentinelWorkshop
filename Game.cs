@@ -335,7 +335,7 @@ internal sealed partial class Feature
     }
     internal static bool SafeQuantity(int count, int shortfall, int keep, int sourceHeld) =>
         count > 0 && count <= shortfall && sourceHeld - count >= keep;
-    private unsafe bool Withdraw(Journal j, Need n, long now)
+    private unsafe bool Withdraw(Journal j, Need n, long now, bool highOnly=false)
     {
         if (n.Route == Route.Armoury)
         { Stop("Move armoury equipment manually. Check gearsets and materia first."); return true; }
@@ -343,8 +343,12 @@ internal sealed partial class Feature
         bool saddle = Window("InventoryBuddy") && n.Route != Route.Retainer;
         bool held = condition![ConditionFlag.OccupiedSummoningBell] && n.Route != Route.Saddlebag;
         bool bell = held && RetainerReady(now);
+        if(ActiveLeves!=null && !stock.Space(j.Reserve))
+        { Stop("No space above the inventory reserve for storage retrieval.",fault:Fault.Capacity);return true; }
         if (!bell && !saddle)
         {
+            if(n.Route==Route.Saddlebag && ActiveLeves!=null && saddleChecked.Contains(n.Item))
+            { Stop("The selected saddlebag item is unavailable. Check its quality and quantity.",fault:Fault.MissingMaterials);return true; }
             if(!held && n.Route==Route.Saddlebag && ActiveLeves!=null && j.OpenLeveSaddle && OpenSaddle(now))return true;
             if (!held && n.Route==Route.Retainer && !condition[ConditionFlag.OccupiedInEvent] && !condition[ConditionFlag.Occupied] && !condition[ConditionFlag.Casting])
             {
@@ -371,6 +375,8 @@ internal sealed partial class Feature
                 var x = source->Items[k];
                 if (x.ItemId != n.Item || x.Quantity < 1 || x.IsSymbolic || (x.Flags & ~Flags.HighQuality) != 0 ||
                     x.GlamourId != 0 || x.SpiritbondOrCollectability != 0 || x.Materia.ContainsAnyExcept((ushort)0)) continue;
+                bool high=(x.Flags & Flags.HighQuality)!=0;
+                if(highOnly && !high || high && ActiveLeves?.Request.PreserveHq==true)continue;
                 total += x.Quantity; stacks.Add(new(type,k,n.Item,x.Quantity));
             }
         }

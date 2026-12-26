@@ -135,7 +135,7 @@ internal sealed partial class Feature
     {
         if (requestedArtisan!=null) { Status("Waiting for Dalamud to switch Artisan."); return true; }
         if (!PeersReady())
-        { Stop("Pause Leves and Scheduler, then confirm in Plugins."); return true; }
+        { Stop("Pause Leves and Scheduler, then confirm in Plugins.",fault:Fault.Ownership); return true; }
         foreach (var (name, check) in Checks)
         {
             if (!Loaded(name) || name=="Lifestream" && InTransit
@@ -202,6 +202,7 @@ internal sealed partial class Feature
         if (!running) BeginSession(j,j.Orders[0],row);
         signals?.Emit(first.Id==suspended?SignalKind.Resumed:SignalKind.Started);
         suspended=interrupted=Guid.Empty;
+        faultCode=Fault.None;
         running=true; progressAt=Environment.TickCount64; tickAt=0; alternate=false; blockedAt=0;
         Status("Checking the production plan"); Changed(); Persist();
     }
@@ -217,7 +218,10 @@ internal sealed partial class Feature
         if (j.History.Count>500) j.History.RemoveRange(500,j.History.Count-500);
         capRisk=false; attempts=0; progressAt=Environment.TickCount64; alternate=false;
     }
-    private void Stop(string text, bool cancelOrder = true)
+    private enum Fault { None, MissingMaterials, Subcraft, Quality, Progress, Capacity, Ownership, Recovery, ItemMismatch }
+    private Fault faultCode;
+
+    private void Stop(string text, bool cancelOrder = true, Fault fault = Fault.Recovery)
     {
         var was=running;
         if (was)
@@ -226,6 +230,7 @@ internal sealed partial class Feature
             suspended=text=="Paused" ? id : Guid.Empty;
             resumeAutomation=automaticOrder;
             interrupted=text is "Paused" or "Stopped" or "Unloaded" or "Signed out" || session==null ? Guid.Empty : id;
+            faultCode=interrupted!=Guid.Empty?fault:Fault.None;
             signals?.Emit(interrupted!=Guid.Empty ? SignalKind.UnexpectedStop : text=="Paused" ? SignalKind.Paused :
                 session==null ? SignalKind.ActivityCompleted : SignalKind.Cancelled);
         }
@@ -273,7 +278,7 @@ internal sealed partial class Feature
                 Stop("Leves batch verified.");
             }
             else if(j.Orders.Count==0 || j.Orders[0].Batch!=o.Batch)
-                Stop("Requested stock changed. Recheck inventory and resume through Leves.");
+                Stop("Requested stock changed. Recheck inventory and resume through Leves.",fault:Fault.ItemMismatch);
             else { progressAt=Environment.TickCount64; Status("Checking next Leves product."); }
         }
         else if (j.Orders.Count==0 || automaticOrder || j.Farms.Any(f=>f.Id==j.Orders[0].Farm && f.AutoDeliver)) Stop(reason);
@@ -372,7 +377,7 @@ internal sealed partial class Feature
         if (session==null) BeginSession(j,order,formula);
         if (session!.Order!=order.Id) { Stop("Order changed. Review the queue."); return; }
         session.End=Clock();
-        if (craft==null && !traveling && !ToAppraiser && !waitingForScrips && now-progressAt>Math.Clamp(j.StallMinutes,1,240)*60000L) { Stop("No verified progress. Check the current source."); return; }
+        if (craft==null && !traveling && !ToAppraiser && !waitingForScrips && now-progressAt>Math.Clamp(j.StallMinutes,1,240)*60000L) { Stop("No verified progress. Check the current source.",fault:Fault.Progress); return; }
         if (saveFailed) { Stop("Settings could not be saved."); return; }
         RefreshProviders(now);
         if (Blocked()) return;
@@ -398,7 +403,7 @@ internal sealed partial class Feature
                 if (!stock.Space(Math.Max(j.Reserve,activeFarm?.Free??0),craft.Recipe.Collectable?craft.Recipe.Yield:1)
                     || plan.Error.Length>0 || plan.Needs.Values.Any(n=>n.Short>0)
                     || plan.Steps.FirstOrDefault()?.Recipe.Id != craft.Recipe.Id)
-                { Stop("Stock changed before synthesis. Recheck the plan."); return; }
+                { Stop("Stock changed before synthesis. Recheck the plan.",fault:Fault.MissingMaterials); return; }
                 if (CheckRepair(j,now)) { engine?.Stop(); craft=null; return; }
             }
             Craft(j,order,craft,now); return;
@@ -450,6 +455,7 @@ internal sealed partial class Feature
         if (runId!=null) { CheckGather(j,now); return; }
         if (huntId>0) { CheckHunt(j,now); return; }
         var farm = j.Farms.Find(x=>x.Id==order.Farm);
+        if (ActiveLeves is {} products && ProductTransfer(j,products,formula,order,now))return;
         if (formula.Gathered && !formula.Collectable && order.Farm==null) { GatherOrdinary(j,order,formula,now);return; }
         if (farm!=null && !Loaded("SentinelExchange")) { Stop("Scrip profiles need Sentinel Exchange. Regular crafting works independently.");return; }
         if (farm!=null && formula.Gathered && !CreditGathered(order,formula,farm)) return;
@@ -463,21 +469,20 @@ internal sealed partial class Feature
             if (condition[OccupiedInEvent] || condition[Occupied] || condition[Casting]) { Status("Close the current interaction.");return; }
             int count=GatherQuantity(stock.Slots,j.Reserve,deliveryEnabled?DeliveryPlan.Reserve(j,order,farm):farm.Free,
                 deliveryEnabled?DeliveryPlan.Remaining(order,farm):order.Quantity-order.Done);
-            if (count<1) { Stop("Collectable inventory reserve reached."); return; }
+            if (count<1) { Stop("Collectable inventory reserve reached.",fault:Fault.Capacity); return; }
             if ((j.AutoGather || automaticOrder) && Gather([new Need(formula.Item){Short=count,Route=formula.Job==18?Route.Fishing:Route.Gather}],now)) return;
             lease.Release(); Status((j.AutoGather||automaticOrder) ? gatherHint : $"Gather {formula.Name} at rating {farm.Tier} or higher, or enable a Gathering route.");return;
         }
         if (Plan.Left(order,stock,formula)==0) { FinishOrder(j,order,"Order complete"); return; }
-        if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0))) { Stop("Inventory reserve reached."); return; }
+        if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0))) { Stop("Inventory reserve reached.",fault:Fault.Capacity); return; }
         if(ActiveLeves is { Request.Storage:true } && j.AutoStorage && plan.Needs.Count>0)
         {
             // Reuse an intermediate held in storage before acquiring its raw inputs.
             foreach(var n in plan.Needs.Values.Where(x=>x.Planned>0 && x.Total>x.Held))
             {
                 if(j.Sources.GetValueOrDefault(n.Item)?.Method is not (null or Route.Auto))continue;
-                var found=StockHint(n.Item);
-                var source=found.Saddle>0 && !saddleChecked.Contains(n.Item)?Route.Saddlebag:
-                    found.Retainer>0?Route.Retainer:Route.Auto;
+                var source=SuggestedStorage(n.Item);
+                if(OwnSaddle && source==Route.Retainer && CloseSaddle())return;
                 if(source!=Route.Auto && Withdraw(j,new Need(n.Item){Route=source,Short=n.Total-n.Held},now))return;
             }
         }
@@ -490,9 +495,7 @@ internal sealed partial class Feature
                 if(n.Route!=Route.Auto)continue;
                 if(active.Request.Storage && j.AutoStorage)
                 {
-                    var hints=StockHint(n.Item);
-                    if(hints.Saddle>0 && !saddleChecked.Contains(n.Item)) n.Route=Route.Saddlebag;
-                    else if(hints.Retainer>0)n.Route=Route.Retainer;
+                    n.Route=SuggestedStorage(n.Item);
                     if(n.Route!=Route.Auto)continue;
                 }
                 if(active.Request.Gather && (catalog.NativeSites.ContainsKey(n.Item) || catalog.Nodes.ContainsKey(n.Item)
@@ -511,7 +514,7 @@ internal sealed partial class Feature
             if (Withdraw(j,storageNeed??missing[0],now)) return;
             if (ActiveLeves is {} linked && missing[0].Route is Route.Retainer or Route.Saddlebag &&
                 (!linked.Request.Storage || !j.AutoStorage))
-            { Stop("A storage source is assigned. Enable retrieval in both Workshop and Leves.");return; }
+            { Stop("A storage source is assigned. Enable retrieval in both Workshop and Leves.",fault:Fault.MissingMaterials);return; }
         }
         if (condition[OccupiedSummoningBell] || Window("InventoryBuddy") || condition[OccupiedInEvent] || condition[Occupied] || condition[Casting])
         { Status("Finish the current interaction to continue."); return; }
@@ -534,7 +537,7 @@ internal sealed partial class Feature
             if(ActiveLeves!=null)
             {
                 if(n0.Route==Route.Exchange && marketMessage.Length>0)why=marketMessage;
-                Stop($"{catalog.Name(n0.Item)} × {n0.Short} · {why}");return;
+                Stop($"{catalog.Name(n0.Item)} × {n0.Short} · {why}",fault:Fault.MissingMaterials);return;
             }
             Status($"{catalog.Name(n0.Item)} × {n0.Short} · {why}"); return;
         }
@@ -550,15 +553,15 @@ internal sealed partial class Feature
             case NextStage.PrepareCraft: break;
             default: Stop("Recheck ingredient sources."); return;
         }
-        if (plan.Steps.FirstOrDefault() is not {} step) { Stop("No craftable step."); return; }
+        if (plan.Steps.FirstOrDefault() is not {} step) { Stop("No craftable step.",fault:Fault.Subcraft); return; }
         if (!Gear(j,step.Recipe.Job,now)) return;
         StartCraft(j,order,step,farm,now,false);
     }
     private void StartCraft(Journal j, Order order, Step step, FarmProfile? farm, long now, bool repeat)
     {
-        if (step.Final && order.RequireHq && !step.Recipe.Hq) { Stop("Recipe cannot be HQ."); return; }
+        if (step.Final && order.RequireHq && !step.Recipe.Hq) { Stop("Recipe cannot be HQ.",fault:Fault.Quality); return; }
         var yield = step.Recipe.Collectable?step.Recipe.Yield:1;
-        if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0),yield)) {Stop("Insufficient room for this synthesis.");return;}
+        if (!stock.Space(Math.Max(j.Reserve,farm?.Free??0),yield)) {Stop("Insufficient room for this synthesis.",fault:Fault.Capacity);return;}
         if(engine!=null)
         {
             var batch=ActiveLeves;
@@ -610,13 +613,13 @@ internal sealed partial class Feature
             Status(step.Recipe.Name+" · "+engine.Status);
             if (outcome==CraftResult.Running) return;
             if (outcome!=CraftResult.Completed)
-            { if (outcome==CraftResult.Failed) { session!.Failed++; signals?.Emit(SignalKind.ActionFailed,Math.Min(100000,session.Failed)); } Stop(engine.Status); return; }
+            { if (outcome==CraftResult.Failed) { session!.Failed++; signals?.Emit(SignalKind.ActionFailed,Math.Min(100000,session.Failed)); } Stop(engine.Status,fault:!step.Final?Fault.Subcraft:Fault.Recovery); return; }
             completedAt=now; dirty=true;
             return;
         }
         int made=stock.Count(step.Recipe.Item)-before;
         if (made != step.Recipe.Yield)
-        { if (now-completedAt>5000) Stop("Output unconfirmed. Reconcile inventory before restarting."); return; }
+        { if (now-completedAt>5000) Stop("Output unconfirmed. Reconcile inventory before restarting.",fault:Fault.ItemMismatch); return; }
         int hq=Math.Clamp(stock.Hq.GetValueOrDefault(step.Recipe.Item)-beforeHq,0,made);
         var ok = craftGoal.Accepts(made,hq);
         CountMaterials(session!,step.Recipe,made,now);
@@ -629,8 +632,8 @@ internal sealed partial class Feature
         craft=null; completedAt=0; dirty=true; progressAt=now; settleUntil=now+12000;
         completedRecipe=step.Recipe.Id; closeLogAt=now+700;
         if(step.Final && order.NormalOnly && hq>0)
-            Stop("HQ produced. NQ-only delivery requires manual review. No automatic retry.");
-        else if (!ok) Stop($"{step.Recipe.Name} did not meet the HQ requirement. Check your bags before resuming.");
+            Stop("HQ produced. NQ-only delivery requires manual review. No automatic retry.",fault:Fault.Quality);
+        else if (!ok) Stop($"{step.Recipe.Name} did not meet the HQ requirement. Check your bags before resuming.",fault:Fault.Quality);
         else Status("Verified "+step.Recipe.Name+(hq==made?" HQ":"")+" × "+made);
         Persist();
     }
