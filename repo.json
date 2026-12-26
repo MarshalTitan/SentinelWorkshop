@@ -3,7 +3,7 @@
     "Author": "MTitan",
     "Name": "Sentinel Workshop",
     "InternalName": "SentinelWorkshop",
-    "AssemblyVersion": "0.2.1.0",
+    "AssemblyVersion": "0.2.1.1",
     "Description": "Plan production, reserve ingredients and manage rotations. MappingTheRealm 2.0+ now handles built-in gathering, local monster approaches and travel from the plaza to the appraiser and scrip vendor. Keep Lifestream for inn and teleport shortcuts. GatherBuddy Reborn retains its own requirements. Existing order and shopping approvals still apply.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/MarshalTitan/SentinelWorkshop",
@@ -20,12 +20,12 @@
     "IconUrl": "https://raw.githubusercontent.com/MarshalTitan/SentinelWorkshop/main/assets/icon.png",
     "Punchline": "Plan production, reserve ingredients and manage crafting rotations.",
     "AcceptsFeedback": true,
-    "TestingAssemblyVersion": "0.2.1.0",
+    "TestingAssemblyVersion": "0.2.1.1",
     "TestingDalamudApiLevel": 15,
     "SupportsProfiles": true,
-    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.2.1.0/SentinelWorkshop.zip",
-    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.2.1.0/SentinelWorkshop.zip",
-    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.2.1.0/SentinelWorkshop.zip",
-    "LastUpdate": 1798241863
+    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.2.1.1/SentinelWorkshop.zip",
+    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.2.1.1/SentinelWorkshop.zip",
+    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelWorkshop/releases/download/v0.2.1.1/SentinelWorkshop.zip",
+    "LastUpdate": 1798251005
   }
 ]
