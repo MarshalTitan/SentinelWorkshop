@@ -71,7 +71,7 @@ internal sealed partial class Feature
     private bool resumeAutomation;
     private GameIcons? orderIcons;
     private string Stage => Book?.Pending!=null ? "Exchange" : craft!=null ? "Crafting" :
-        ToAppraiser ? "Travel to Exchange" : waitingForScrips ? "Scrip cap" : traveling ? "Traveling" :
+        vendorTrip!=null ? "Vendor · "+vendorTrip.Seller.Vendor : ToAppraiser ? "Travel to Exchange" : waitingForScrips ? "Scrip cap" : traveling ? "Traveling" :
         repairHold ? "Repair" : NativeGathering ? "Built-in gathering" : runId!=null ? "Gathering" :
         huntId!=0 ? "Hunting" : "Production";
 
@@ -91,7 +91,7 @@ internal sealed partial class Feature
         return new(phase,Clean(item?.Name??"Production order",64),
             $"{Stage} · {plan.Needs.Count-missing}/{plan.Needs.Count} materials{quality}",Math.Max(0,done),order.Quantity,
             seconds,eta,order.Batch!=Guid.Empty ? "SentinelLeves" : repairHold ? "Hub readiness" : traveling ? "Lifestream" : runId!=null ? "GatherBuddy Reborn" : "",
-            error ? "Production interrupted. Review the last entry in Workshop." : "",
+            error ? Clean(Book.Last,120) : "",
             CanStart:ready && phase=="Idle", CanPause:running && craft==null && moving==null && huntId==0 && equipJob==0 && Book.Pending==null && !InTransit,
             CanResume:ready && !running && (paused||error), CanStop:running);
     }

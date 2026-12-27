@@ -23,8 +23,9 @@ public sealed record LeveSpec
     public int MinGil { get; init; }
     public int Job { get; init; }
     public int Target { get; init; }
+    public AcquisitionMode Acquisition { get; init; }
 
-    internal bool Valid => Id!=Guid.Empty && Items is {Length:>0 and <=128} &&
+    internal bool Valid => Enum.IsDefined(Acquisition) && Id!=Guid.Empty && Items is {Length:>0 and <=128} &&
         Items.All(x=>x!=null && x.Item is >19 and <500000 && x.Quantity is >0 and <=999999) &&
         Items.GroupBy(x=>x.Item).All(g=>g.Sum(x=>(long)x.Quantity)<=999999) &&
         !(RequireHq && PreserveHq) && Fare is >=0 and <=99999 && MaxGil>=0 && MinGil>=0 &&
@@ -169,7 +170,7 @@ internal sealed record LeveEstimate
             int size=Math.Max(1,stack(item));
             capacity+=(int)Math.Ceiling((double)missing/size);
             var order=new Order { Recipe=formula.Id,Quantity=formula.Gathered?missing:target,
-                Batch=input.Id,Maintain=!formula.Gathered,RequireHq=input.RequireHq && !formula.Gathered,NormalOnly=input.PreserveHq && !formula.Gathered,
+                Batch=input.Id,Strategy=input.Acquisition,Maintain=!formula.Gathered,RequireHq=input.RequireHq && !formula.Gathered,NormalOnly=input.PreserveHq && !formula.Gathered,
                 Profile=input.PreserveHq || !input.PreferHq && !input.RequireHq?1:0,
                 Source=formula.Gathered ? (formula.Job==18?Route.Fishing:Route.Gather):Route.Auto };
             estimate.Orders.Add(order);

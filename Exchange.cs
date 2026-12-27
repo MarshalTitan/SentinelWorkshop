@@ -54,9 +54,11 @@ public sealed class Wish
     }
 }
 public sealed record Ticket(Guid Id, Guid Wish, Guid Order, uint Item, uint Currency, int Quantity, int Limit, bool TurnIn, uint Shop=0,
-    uint Npc=0,int ExpectedHeld=0,int MinRating=0,int Reserve=0);
+    uint Npc=0,int ExpectedHeld=0,int MinRating=0,int Reserve=0,
+    bool Ingredient=false,int ExpectedGil=0,int Price=0,int Yield=1);
 internal sealed record Offer(uint Item, string Name, uint Shop, string Vendor, uint Currency, int Cost, int Yield,
-    int Held, bool? Owned, int? Balance, int? Cap, uint Territory, int Low=0, int Mid=0, int High=0, int First=0, int Second=0, int Third=0,bool AutoBuy=false);
+    int Held, bool? Owned, int? Balance, int? Cap, uint Territory, int Low=0, int Mid=0, int High=0, int First=0, int Second=0, int Third=0,bool AutoBuy=false,
+    uint Npc=0,float X=0,float Y=0,float Z=0,uint Teleport=0,string Travel="");
 internal sealed record Reply(string Status, string Message, Guid Id, int? Balance, int? Cap, int Quantity, int Spent,
     int Earned, Offer[]? Rows, int Total, bool Review, uint Item=0, uint Currency=0, bool TurnIn=false, uint Shop=0, bool Workshop=false,
     uint Npc=0,int ExpectedHeld=0,int MinRating=0,int Reserve=0,int Limit=0);
@@ -77,14 +79,25 @@ internal static class Reconcile
         }
         else
         {
+            if(ticket.Ingredient)
+            {
+                if(order==null || ticket.Npc==0 || ticket.Currency!=1 || ticket.Wish!=Guid.Empty ||
+                    ticket.Price<=0 || ticket.Yield<=0 || ticket.Quantity%ticket.Yield!=0 ||
+                    ticket.Limit!=(long)ticket.Quantity/ticket.Yield*ticket.Price ||
+                    r.Spent!=ticket.Limit || r.Earned!=0 || ticket.ExpectedGil-r.Spent<ticket.Reserve)return false;
+                j.Vendors.Debit(j,order,r.Spent,false);
+            }
+            else
+            {
             var w = j.Lists.SelectMany(x=>x.Items).FirstOrDefault(x=>x.Id == ticket.Wish);
             if (w == null || w.Currency != ticket.Currency || w.Item != ticket.Item || r.Spent != ticket.Limit ||
                 r.Earned != 0 || r.Spent <= 0 || r.Spent > w.Limit-w.Spent) return false;
             w.Purchased = (int)Math.Min(int.MaxValue,(long)w.Purchased+r.Quantity);
             w.Spent += r.Spent;
+            }
             if (ticket.Currency == 1)
             {
-                j.GilSpent += r.Spent;
+                if(!ticket.Ingredient)j.GilSpent += r.Spent;
                 if(j.Leves is {Attached:true} batch && order?.Batch==batch.Request.Id)
                 {
                     // The matching receipt can arrive after logout or pause, or
@@ -116,7 +129,7 @@ internal sealed partial class Feature
     {
         try
         {
-            var gate = pi?.GetIpcSubscriber<string,string>("Sentinel.SentinelExchange.Order.v1");
+            var gate = pi?.GetIpcSubscriber<string,string>(SentinelCore.Ipc.Production.VendorOrder);
             if (gate?.HasFunction != true) return null;
             var response = gate.InvokeFunc(JsonConvert.SerializeObject(request));
             return response.Length is > 1 and < 200000 ? JsonConvert.DeserializeObject<Reply>(response) : null;
@@ -182,18 +195,43 @@ internal sealed partial class Feature
         marketMessage = result.Status+" · "+Clean(result.Message ?? "",144);
         if (result.Status is "Accepted" or "Traveling" or "Interacting" or "Purchasing" or "TurningIn")
         { Status(ticket.Npc!=0?(ticket.TurnIn?"Turning in":"Buying")+" · "+catalog.Name(ticket.Item):"Review in Exchange · " + marketMessage); return; }
+        if(ticket.Ingredient && result.Status=="Completed")
+        {
+            // A receipt is necessary but insufficient. Independently verify the inventory
+            // and wallet before advancing or consuming the purchased ingredients.
+            if(ReadStock() is not {} bags || bags.Count(ticket.Item)!=(long)ticket.ExpectedHeld+ticket.Quantity ||
+                Gil()!=(long)ticket.ExpectedGil-ticket.Limit)
+            {
+                if(running)Stop("Vendor receipt differs from current bags or wallet. Review before continuing.",false);
+                return;
+            }
+        }
         if (Reconcile.Apply(j,result,session))
         {
             marketMessage = j.LastReceipt;
+            if(ticket.Ingredient)
+            {
+                authorization=null;
+                quoteCache.Remove(ticket.Item);
+                vendorSettle=Environment.TickCount64+1200;
+            }
             dirty = true; progressAt = Environment.TickCount64;
             if (ticket.Npc!=0) { deliveryNext=progressAt+600; deliveryBalanceAt=0; }
             capRisk = false;
             Status(marketMessage); Persist(); return;
         }
+        if(ticket.Ingredient && (!result.Workshop || result.Item!=ticket.Item || result.Shop!=ticket.Shop ||
+            result.Npc!=ticket.Npc || result.Currency!=ticket.Currency))
+        { if(running) Stop("Exchange could not prove the transaction identity. Review in Shopping lists.",false);return; }
         if (RequiresReview(result))
         { if (running) Stop("Check the outstanding receipt in Shopping Lists.", false); return; }
         if (result.Status is not ("Failed" or "Cancelled" or "CurrencyCapped" or "InsufficientCurrency" or "VendorUnavailable" or "InventoryFull")) return;
         j.Pending = null;
+        if(ticket.Ingredient)
+        {
+            authorization=null;
+            if(ActiveLeves is {} b) b.PurchaseFloor=0;
+        }
         if (result.Status == "CurrencyCapped" && ticket.TurnIn) { capRisk = true; deliveryBalanceAt=0; }
         else if (running) Stop(marketMessage,false);
         Persist();
@@ -207,12 +245,20 @@ internal sealed partial class Feature
         var result=Exchange(new {Op="status",t.Id});
         if (result==null || result.Id!=t.Id || result.Status is not ("Cancelled" or "Failed"))
         { Tell("Resolve the outstanding request in Exchange first."); return; }
+        if(t.Ingredient)
+        {
+            if(!result.Workshop || result.Review || result.Quantity!=0 || result.Spent!=0 ||
+                result.Npc!=t.Npc || result.Shop!=t.Shop || result.Item!=t.Item ||
+                ReadStock() is not {} snapshot || snapshot.Count(t.Item)!=t.ExpectedHeld || Gil()!=t.ExpectedGil)
+            { Tell("No verified zero-change receipt. Pending vendor purchase retained.");return; }
+            j.Vendors.Enabled=false;
+        }
         if (j.Lists.SelectMany(x=>x.Items).FirstOrDefault(w=>w.Id==t.Wish) is {} line)
             line.Enabled=false;
         if (t.TurnIn && j.Orders.FirstOrDefault(x=>x.Id==t.Order) is {} order)
             j.Orders.Remove(order);
         j.Pending=null;
-        marketMessage=t.TurnIn?"Uncertain order removed. Recount collectables before requeuing.":"Entry disabled. Check inventory and adjust quantities before resuming.";
+        marketMessage=t.Ingredient?"Automatic buying disabled. Review stock and limits.":t.TurnIn?"Uncertain order removed. Recount collectables before requeuing.":"Entry disabled. Check inventory and adjust quantities before resuming.";
         Changed(); Persist();
     }
     private void Poll(Journal j, long now, bool cancelOrder = false)

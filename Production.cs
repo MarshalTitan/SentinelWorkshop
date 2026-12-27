@@ -6,6 +6,7 @@ public sealed record Material
     public Route Method;
     public int Keep;
     public bool Protected;
+    public int MaxUnit;
     public uint Recipe;
     public uint Monster;
 }
@@ -18,6 +19,8 @@ public sealed record Order
     public Guid Batch;
     public string Rotation = "";
     public Route Source;
+    public AcquisitionMode Strategy;
+    public long VendorDebit, VendorFares;
     public Guid? Farm;
     public int Cycles;
     public long Earned;
@@ -26,7 +29,7 @@ public sealed record Order
     public Guid SpendList;
     public int? GatherBaseline;
     public DateTimeOffset? Began;
-    public Order Copy() => this with { Id = Guid.NewGuid(), Batch=Guid.Empty, NormalOnly=false, GatherBaseline=null, Done = 0, Cycles = 0, Earned = 0, Sent = 0, Began = null, Delivering=false, SpendList=Guid.Empty };
+    public Order Copy() => this with { Id = Guid.NewGuid(), Batch=Guid.Empty, NormalOnly=false, VendorDebit=0, VendorFares=0, GatherBaseline=null, Done = 0, Cycles = 0, Earned = 0, Sent = 0, Began = null, Delivering=false, SpendList=Guid.Empty };
 }
 
 public sealed record Session
@@ -146,7 +149,7 @@ internal sealed class Plan
         (o.Maintain ? (o.RequireHq ? s.Hq.GetValueOrDefault(r.Item) : o.NormalOnly ? s.Count(r.Item)-s.Hq.GetValueOrDefault(r.Item) : s.Count(r.Item)) : o.Done));
 
     public static Plan Build(Recipes catalog, Journal j, Stock s, bool firstOnly = false,
-        Func<uint,List<Formula>,Formula?>? resolve=null)
+        Func<uint,List<Formula>,Formula?>? resolve=null, Func<Order,uint,int,Route>? decide=null)
     {
         var p = new Plan();
         var available = new Dictionary<uint,int>();
@@ -225,6 +228,8 @@ internal sealed class Plan
                     missing -= Math.Min(spare, missing);
                     if (missing == 0) continue;
                     if (policy?.Protected == true) throw new InvalidDataException($"Protected ingredient · {catalog.Name(id)}. Change its source policy before continuing.");
+                    if(method==Route.Auto && policy?.Recipe is null or 0 && decide!=null)
+                        method=decide(order,id,missing);
                     if ((method is Route.Auto or Route.Craft) && catalog.ByItem.TryGetValue(id, out var options))
                     {
                         var pinned=policy?.Recipe??0;

@@ -17,7 +17,8 @@ internal sealed partial class Feature
         new(8,"Scrip farming",ObsidianIcon.Calendar), new(9,"Shopping lists",ObsidianIcon.BagCheck),
         new(10,"Storage",ObsidianIcon.Bag), new(11,"History",ObsidianIcon.History),
         new(12,"Plugins",ObsidianIcon.Plug,true), new(13,"Settings",ObsidianIcon.Gear),
-        new(14,"Production costs",ObsidianIcon.Layers),new(15,"Restock rules",ObsidianIcon.BagCheck)
+        new(14,"Production costs",ObsidianIcon.Layers),new(15,"Restock rules",ObsidianIcon.BagCheck),
+        new(16,"Material vendors",ObsidianIcon.BagCheck)
     ];
     private static readonly string[] Profiles=["Maximum quality","Guaranteed completion","Maximum collectability","Target collectability","Fast production","Custom rotation"];
     private static readonly string[] Routes=Enum.GetNames<Route>();
@@ -44,13 +45,14 @@ internal sealed partial class Feature
         {
             "dashboard"=>0, "orders"=>1,"browser"=>2,"materials"=>3,"gather"=>4,"hunt"=>5,
             "rotations"=>6,"collectables"=>7,"scrips"=>8,"shopping"=>9,"storage"=>10,
-            "history"=>11,"plugins"=>12,"settings"=>13,"costs"=>14,"restock"=>15,_=>settings.Page
+            "history"=>11,"plugins"=>12,"settings"=>13,"costs"=>14,"restock"=>15,"vendors"=>16,_=>settings.Page
         };
         if (s=="browser") draft=null;
         SaveSoon(); return false;
     }
     private void ResetView()
     {
+        ClearSupply();confirmSession=false;
         recentChanges.Clear();baseline.Clear();comparison.Clear();observedAt=maintainAt=0;
         maxFirst=-1;lastQuote=0;currentRule=null;historyPos=0;costPage=0;
         balance=null; wallet=0; balanceAt=0; acknowledge=false; confirmedIdle=false;
@@ -94,6 +96,7 @@ internal sealed partial class Feature
             case 13: Options(c,j); break;
             case 14: Costs(c,j);break;
             case 15: Rules(c,j);break;
+            case 16: Suppliers(c,j);break;
             default: Dashboard(c,j); break;
         }
     }
@@ -278,6 +281,7 @@ internal sealed partial class Feature
         }
         if(c.Button("costs","Review costs",0,986+extra+selection,205,46,ObsidianIcon.Layers,Mint))settings.Page=14;
         if(c.Button("restock","Restock rules",217,986+extra+selection,196,46))settings.Page=15;
+        if(c.Button("vendors","Material vendors",425,986+extra+selection,231,46))settings.Page=16;
         End(c,1050+extra+selection);
     }
     private bool Reorder<T>(ObsidianCanvas c,Journal j,float y,List<T> list,int i,float width)
@@ -377,7 +381,7 @@ internal sealed partial class Feature
     {
         Heading(c,r.Name,$"{Job(r.Job)} {r.Level}  ·  {r.Parts.Length} ingredients  ·  {r.Yield} per synthesis",148);
         if (c.Button("back","Back",c.Width-133,9,126,44)) {draft=null;return;}
-        var box=Card(c,104,483,"Order details",ObsidianIcon.Tune);
+        var box=Card(c,104,540,"Order details",ObsidianIcon.Tune);
         Number(box,77,"Quantity",ref o.Quantity,1);
         Switch(box,127,"Craft until held quantity is reached",ref o.Maintain);
         Number(box,177,"Priority",ref o.Priority,0,10);
@@ -390,14 +394,16 @@ internal sealed partial class Feature
         if (Choice(box,377,"Custom rotation",ref rotation,names)) o.Rotation=rotation<1?"":names[rotation];
         int method=(int)o.Source;
         if (Choice(box,427,"Raw materials",ref method,Routes)) o.Source=(Route)method;
+        int strategy=(int)o.Strategy;
+        if(Choice(box,477,"Acquisition",ref strategy,Modes))o.Strategy=(AcquisitionMode)strategy;
         preview??=Plan.Build(catalog,new(){Orders=[o],Sources=j.Sources},stock);
         var n=preview.Needs.Count;
-        var list=Card(c,602,129+41*Math.Min(n,12),$"{preview.Crafts:N0} syntheses  ·  {n} materials",ObsidianIcon.Layers);
+        var list=Card(c,659,129+41*Math.Min(n,12),$"{preview.Crafts:N0} syntheses  ·  {n} materials",ObsidianIcon.Layers);
         float y=92;
         foreach (var m in preview.Needs.Values.Take(12))
         { Line(list,y,catalog.Name(m.Item),$"{m.Total:N0} need · {m.Held:N0} held · {m.Short:N0} short",m.Short>0?Gold:Mint); y+=41; }
         Hint(list,y,preview.Error!=""?preview.Error:"Preview uses current bags. Materials combines reservations for all orders.");
-        y=618+list.Height;
+        y=675+list.Height;
         if (editable)
         {
             float width=(c.Width-24)/3;

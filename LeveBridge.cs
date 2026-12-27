@@ -285,8 +285,12 @@ internal sealed partial class Feature
     // different frames. A reserved cost never increases the remaining allowance.
     private unsafe bool ApproveTravel(uint aetheryte)
     {
-        if(ActiveLeves is not {} batch)return true;
-        if(!batch.Request.Teleport)
+        var batch=ActiveLeves;
+        var j=Book!;
+        var order=j.Orders.FirstOrDefault();
+        bool bounded=j.Vendors.Enabled && j.BuyMaterials && order!=null && order.Strategy!=AcquisitionMode.SelfSufficient;
+        if(batch==null && !bounded)return true;
+        if(batch?.Request.Teleport==false)
         { Stop("Travel is disabled in Leves. Enter the required area manually.");return false; }
         var agent=Telepo.Instance();
         var list=agent==null?null:agent->UpdateAetheryteList();
@@ -297,13 +301,19 @@ internal sealed partial class Feature
                 if(entry.SubIndex!=0 || entry.Plot!=0 || entry.Ward!=0 || entry.IsSharedHouse || entry.IsApartment)continue;
                 if(aetheryte==0 || entry.AetheryteId==aetheryte)maximum=Math.Max(maximum,entry.GilCost);
             }
-        if(!batch.CanTravel(maximum,Gil()))
+        if(maximum<0 || maximum>int.MaxValue || batch!=null && !batch.CanTravel(maximum,Gil()))
         {
             Stop(aetheryte==0?"Cannot guarantee the inn fare within the teleport and spending limits. Enter the inn manually.":
                 "Gathering teleport exceeds the fare or spending limit, or the cost is unknown.");
             return false;
         }
-        batch.Charged=checked(Math.Max(batch.Charged,batch.Spent)+(int)maximum);
+        if(bounded)
+        {
+            if(maximum>j.Vendors.MaxFare || maximum>j.Vendors.Remaining(j,order!,Gil()) || Gil()-maximum<j.Vendors.MinGil)
+            { Stop("Trip exceeds the travel ceiling or remaining material budget. Review Vendors.");return false; }
+            j.Vendors.Debit(j,order!,(int)maximum,true);
+        }
+        if(batch!=null)batch.Charged=checked(Math.Max(batch.Charged,batch.Spent)+(int)maximum);
         return Persist();
     }
 }

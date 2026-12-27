@@ -77,6 +77,7 @@ internal sealed partial class Feature
     // Reloaded tickets are for receipt reconciliation only.
     private bool ApproveExchange(string payload)
     {
+        if(Book?.Pending is {Ingredient:true})return ApproveMaterial(payload);
         if(!running || !deliveryEnabled || !Live || saveFailed || framework?.IsInFrameworkUpdateThread!=true ||
             client!.IsPvP || client.TerritoryType!=MorDhona || Unsafe || condition![ConditionFlag.InCombat] ||
             Window("ContentsFinderConfirm") || Window("SelectIconString") || Window("SelectYesno") ||

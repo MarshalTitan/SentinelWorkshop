@@ -193,6 +193,7 @@ internal sealed partial class Feature
                 var am=ActionManager.Instance();
                 if (am==null || am->AnimationLock>0 || am->GetActionStatus(ActionType.Action,5)!=0) return;
                 if (!HasTollTeleport()) { Stop("Attune to Revenant’s Toll before using automatic turn-ins."); return; }
+                if (!ApproveTravel(Toll))return;
                 if (!pi!.GetIpcSubscriber<uint,byte,bool>("Lifestream.Teleport").InvokeFunc(Toll,0))
                 { Stop("Lifestream declined travel to Revenant’s Toll."); return; }
                 deskStage=DeskStage.Teleporting; deskLimit=now+90000; deskNext=now+1000;

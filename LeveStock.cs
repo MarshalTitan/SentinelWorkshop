@@ -94,6 +94,17 @@ internal sealed partial class Feature
         return held;
     }
 
+    private Route AccessibleStorage(uint item)
+    {
+        if(item<=19 || data!.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(item)?.EquipSlotCategory.RowId!=0)
+            return Route.Auto;
+        var source=SuggestedStorage(item);
+        if(ActiveLeves!=null)return source;
+        if(source==Route.Retainer && !condition![ConditionFlag.OccupiedSummoningBell])return Route.Auto;
+        if(source==Route.Saddlebag && !Window("InventoryBuddy") && Book?.Vendors.OpenSaddle!=true)return Route.Auto;
+        return source;
+    }
+
     private Route SuggestedStorage(uint item,bool high=false) =>
         StockHint(item).Select(high,ActiveLeves?.Request.PreserveHq==true,saddleChecked.Contains(item));
 

@@ -343,13 +343,13 @@ internal sealed partial class Feature
         bool saddle = Window("InventoryBuddy") && n.Route != Route.Retainer;
         bool held = condition![ConditionFlag.OccupiedSummoningBell] && n.Route != Route.Saddlebag;
         bool bell = held && RetainerReady(now);
-        if(ActiveLeves!=null && !stock.Space(j.Reserve))
+        if(!stock.Space(j.Reserve))
         { Stop("No space above the inventory reserve for storage retrieval.",fault:Fault.Capacity);return true; }
         if (!bell && !saddle)
         {
-            if(n.Route==Route.Saddlebag && ActiveLeves!=null && saddleChecked.Contains(n.Item))
+            if(n.Route==Route.Saddlebag && saddleChecked.Contains(n.Item))
             { Stop("The selected saddlebag item is unavailable. Check its quality and quantity.",fault:Fault.MissingMaterials);return true; }
-            if(!held && n.Route==Route.Saddlebag && ActiveLeves!=null && j.OpenLeveSaddle && OpenSaddle(now))return true;
+            if(!held && n.Route==Route.Saddlebag && (ActiveLeves!=null?j.OpenLeveSaddle:j.Vendors.OpenSaddle) && OpenSaddle(now))return true;
             if (!held && n.Route==Route.Retainer && !condition[ConditionFlag.OccupiedInEvent] && !condition[ConditionFlag.Occupied] && !condition[ConditionFlag.Casting])
             {
                 if (LocateBell()) Status(bellHint+" · Open your retainer’s inventory.");

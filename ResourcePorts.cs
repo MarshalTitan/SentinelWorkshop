@@ -45,7 +45,15 @@ internal sealed partial class Feature
         bool crafting=craft!=null && engine?.Synthesizing==true;
         var frame=crafting ? engine!.Observed:null;
         var j=Book!;
-        return JsonSerializer.Serialize(new { Orders=j.Orders.Count,Crafts=session?.Crafts??-1,
+        var active=j.Orders.FirstOrDefault();
+        var seller=vendorTrip?.Seller??authorization??stops.Values.FirstOrDefault();
+        return JsonSerializer.Serialize(new { Owner="SentinelWorkshop",Stage,Status=Clean(j.Last,160),
+            Strategy=active?.Strategy.ToString(),Vendor=seller?.Vendor,Destination=seller?.Travel,
+            UnitsLeft=plan.Needs.Values.Sum(n=>(long)n.Short),Purchases=session?.Purchases??0,
+            Paid=(active?.VendorDebit??0)-(active?.VendorFares??0),FareReserved=active?.VendorFares??0,
+            SessionLeft=Math.Max(0,j.Vendors.SessionLimit-j.Vendors.Debited),
+            OrderLeft=Math.Max(0,j.Vendors.OrderLimit-(active?.VendorDebit??0)),
+            ProjectedGil=priceEstimate,Orders=j.Orders.Count,Crafts=session?.Crafts??-1,
             Diagnostic=interrupted!=Guid.Empty && j.Orders.FirstOrDefault()?.Id==interrupted ? faultCode.ToString():"None",
             Batch=j.Leves?.State??"None",Spent=j.Leves?.Spent??-1,Done=j.Leves?.Done??-1,Total=j.Leves?.Total??-1,
             j.LifetimeCrafts,j.LifetimeGathered,Quality=frame?.Quality??-1,MaxQuality=frame?.MaxQuality??-1,

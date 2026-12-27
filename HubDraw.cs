@@ -19,7 +19,7 @@ internal sealed partial class Feature
             "production" => 0, "orders" => 1, "browser" => 2, "materials" => 3,
             "gather" => 4, "hunt" => 5, "rotations" => 6, "collectables" => 7,
             "scrips" => 8, "shopping" => 9, "storage" => 10, "history" => 11,
-            "plugins" => 12, "settings" => 13, "costs" => 14, "restock" => 15,
+            "plugins" => 12, "settings" => 13, "costs" => 14, "restock" => 15, "vendors" => 16,
             _ => -1
         };
         if ((uint)requested >= Pages.Length) return false;

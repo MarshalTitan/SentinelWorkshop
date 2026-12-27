@@ -78,7 +78,7 @@ internal sealed partial class Feature
             selected=all.Needs.Values.FirstOrDefault(x=>x.Short>0)??all.Needs.Values.First();
             material=selected.Item;storageTime=0;
         }
-        var box=Card(c,y,page==3?367:232,catalog.Name(material),ObsidianIcon.Layers);
+        var box=Card(c,y,page==3?421:232,catalog.Name(material),ObsidianIcon.Layers);
         Line(box,96,$"Need {selected.Total} · Held {stock.Count(material)}",$"Reserved {selected.Held}  ·  To source {selected.Short}",selected.Short>0?Gold:Mint);
         if (page==3)
         {
@@ -98,6 +98,17 @@ internal sealed partial class Feature
                 else Hint(box,286,"Choose a source or leave on Auto for approved providers.");
             }
             else Hint(box,143,"Pause production to change sources.");
+            if(editable)
+            {
+                var ceiling=Source(j,material);
+                Number(box,364,"Unit cap · 0 inherits",ref ceiling.MaxUnit,0,999999999);
+            }
+            if(box.Button("vendors","Find vendors",403,312,172,40))
+            {
+                try { if(!Gate<bool,uint>(SentinelCore.Ipc.Production.VendorSearch,material))Tell("No Exchange results available."); }
+                catch {Tell("Enable Sentinel Exchange for vendor search.");}
+            }
+            if(box.Button("autoBuy","Permissions",586,312,169,40))settings.Page=16;
             if (box.Button("atlas","Atlas",15,312,117,40,ObsidianIcon.Map)) LookupAtlas(material);
             if (box.Button("buy","Shop",144,312,118,40,ObsidianIcon.Bag))
             {marketQuery=catalog.Name(material);offset=0;SearchMarket();settings.Page=9;}
@@ -258,16 +269,16 @@ internal sealed partial class Feature
         bool gathering=route.Gather && plan.Needs.Values.Any(x=>x.Short>0 && GatherRoute(x.Route)) || item?.Gathered==true;
         bool fallback=gathering && (j.GatheringProvider==2 || j.GatheringProvider==0 &&
             (item is { Gathered:true } && !HasNative(item.Item) || plan.Needs.Values.Any(x=>x.Short>0 && GatherRoute(x.Route) && !HasNative(x.Item))));
-        bool needsMtr=deliveryEnabled || gathering && j.GatheringProvider!=2 || j.AutoHunt && j.Approach;
+        bool needsMtr=j.Vendors.Enabled && j.Vendors.Travel || deliveryEnabled || gathering && j.GatheringProvider!=2 || j.AutoHunt && j.Approach;
         SentinelCore.Navigation.MtrDependency.Draw(pi,c.Scale,
             "Used for built-in gathering, local monster approaches, appraisal and scrip trips.",needsMtr,nav);
         var peers=new (string Id,bool Need,string Description)[]
         {
             ("SentinelHub",false,"Readiness checks and gear repair while Workshop releases control."),
             ("SentinelInventory",false,"Last observed storage locations. Actual transfers require open containers."),
-            ("SentinelExchange",deliveryEnabled || order?.Farm!=null || j.BuyMaterials && plan.Needs.Values.Any(x=>x.Route==Route.Exchange),"Scrip shopping and collectable turn-ins. Automatic trips need Exchange 0.1.0.1 or later."),
+            ("SentinelExchange",j.Vendors.Enabled || deliveryEnabled || order?.Farm!=null || j.BuyMaterials && plan.Needs.Values.Any(x=>x.Route==Route.Exchange),"Fixed gil shops, scrip shopping and collectable turn-ins. Use a current Exchange for ingredient purchases."),
             ("GatherBuddyReborn",fallback,j.GatheringProvider==1?"Built-in only. GatherBuddy will not start.":"Optional for ordinary nodes. Handles fishing, timed nodes and gathered collectables."),
-            ("Lifestream",deliveryEnabled || gathering || route.Inn && order!=null && !AtInn,"Travel to gathering areas, inn rooms and Revenant’s Toll. Teleport fees apply."),
+            ("Lifestream",j.Vendors.Enabled && j.Vendors.Travel || deliveryEnabled || gathering || route.Inn && order!=null && !AtInn,"Travel to gathering areas, inn rooms and Revenant’s Toll. Teleport fees apply."),
             ("vnavmesh",false,"Only GatherBuddy Reborn may need this for external automatic gathering."),
             ("SentinelAtlas",false,"Find an ingredient or explore a territory."),
             ("Artisan",false,"Separate crafting provider. Disable before automatic crafting.")

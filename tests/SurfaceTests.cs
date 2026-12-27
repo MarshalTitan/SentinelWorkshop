@@ -54,7 +54,7 @@ internal static class SurfaceTests
                         }
                     }
             string[] targets = ["production","orders","browser","materials","gather","hunt","rotations","collectables",
-                "scrips","shopping","storage","history","plugins","settings","costs","restock"];
+                "scrips","shopping","storage","history","plugins","settings","costs","restock","vendors"];
             int embedded = 0;
             if (feature.DrawHub("production")) throw new Exception("No rendering outside an active child");
             foreach (var theme in ThemeSpec.BuiltIns)
