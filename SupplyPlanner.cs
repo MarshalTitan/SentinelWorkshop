@@ -60,9 +60,16 @@ internal sealed partial class Feature
         try{return Gate<bool,uint>("GatherBuddyReborn.AutoGather.CanGather",item);}
         catch{return false;}
     }
-    private bool UsableFormula(Formula r) => !r.Collectable && !r.Gathered &&
+    private static unsafe bool UnlockedBook(Recipe recipe)
+    {
+        var book=recipe.SecretRecipeBook.RowId;
+        var state=PlayerState.Instance();
+        return book==0 || state!=null && state->IsSecretRecipeBookUnlocked(book);
+    }
+
+    private bool UsableFormula(Formula r) => !r.Gathered &&
         LeveLevel(r.Job)>=r.Level && NativeGearAvailable(r.Job) &&
-        data!.GetExcelSheet<Recipe>().GetRowOrDefault(r.Id) is { IsExpert:false } recipe &&
+        data!.GetExcelSheet<Recipe>().GetRowOrDefault(r.Id) is { IsExpert:false } recipe && UnlockedBook(recipe) &&
         recipe.MaxAdjustableJobLevel.RowId==0 && recipe.ItemRequired.RowId==0 && recipe.StatusRequired.RowId==0;
 
     private Plan SupplyPlan(Journal j)
@@ -87,7 +94,7 @@ internal sealed partial class Feature
             var rule=j.Sources.GetValueOrDefault(id);
             if(rule?.Protected==true || order.Source is not (Route.Auto or Route.Exchange) || id<=19)return Route.Auto;
             catalog.ByItem.TryGetValue(id,out var recipes);
-            Formula? recipe=recipes?.FirstOrDefault(UsableFormula);
+            Formula? recipe=recipes?.FirstOrDefault(r=>!r.Collectable && UsableFormula(r));
             accessible[id]=recipe;
             bool hq=j.Craft.RequireHqSubcrafts && recipes?.Any(x=>x.Hq)==true;
             bool gather=CanGatherItem(j,id);
@@ -122,12 +129,20 @@ internal sealed partial class Feature
             var charge=(long)amount/row.Yield*row.Cost+fare;
             return charge<=j.Vendors.Remaining(j,o,gil) && (ActiveLeves?.CanSpend(charge,gil)??true);
         }
-        Formula? Resolve(uint id,List<Formula> rows)=>accessible.GetValueOrDefault(id)??rows.FirstOrDefault(UsableFormula)??rows[0];
+        Formula? Resolve(uint id,List<Formula> rows)=>accessible.GetValueOrDefault(id)??rows.FirstOrDefault(r=>!r.Collectable && UsableFormula(r))??rows[0];
         var result=Plan.Build(catalog,j,stock,true,Resolve,Decide);
         var choices=new List<(Offer Row,int Amount,int Fare)>();
+        if(allowed && result.Needs.Values.Any(n=>n.Short>0 && n.Route==Route.Exchange) &&
+            result.Steps.FirstOrDefault(s=>!UsableFormula(s.Recipe)) is {} blocked)
+        {
+            result.Error="Check recipe unlock, level and saved gear before spending · "+blocked.Recipe.Name;
+            return result;
+        }
         foreach(var n in result.Needs.Values.Where(n=>n.Route==Route.Exchange && n.Short>0))
         {
             if(!allowed || !j.Vendors.Allows(j,o,n.Item))continue;
+            if(j.Craft.RequireHqSubcrafts && catalog.ByItem.GetValueOrDefault(n.Item)?.Any(x=>x.Hq)==true)
+            { supplyReason="HQ subcraft required. Review the material source.";continue; }
             foreach(var offer in candidates.GetValueOrDefault(n.Item)??Quotes(n.Item))
                 if(Eligible(offer,n.Short,out int amount,out int fare))
                     choices.Add((offer,amount,fare));

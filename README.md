@@ -1,5 +1,11 @@
 # Sentinel Workshop
 
+## Workshop 0.4.0.1
+
+- Per-order limits follow the entire Leves handoff, including resumed orders and additional products in the same batch.
+- Workshop checks master book unlocks and required job levels before automatic spending. Cancelled material transactions require matching details, unchanged stock and gil, and confirmation that Exchange never dispatched a purchase.
+- New tests cover interrupted Leves replanning, cross-character isolation and cancelled receipts.
+
 ## Workshop 0.4.0.0
 
 - Pick an acquisition strategy when creating an order. Automatic is the default. Gather First can gather a craftable intermediate. Purchase First prefers eligible shops. Craft First uses feasible recipes first. Lowest Cost prefers self-sourcing and compares known shop costs. Fastest Completion compares estimated production time with local and remote stops. Self-Sufficient blocks material purchases. Custom relies on Materials overrides. A pinned recipe or source wins.

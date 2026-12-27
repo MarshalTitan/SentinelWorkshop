@@ -46,13 +46,14 @@ internal sealed partial class Feature
         var frame=crafting ? engine!.Observed:null;
         var j=Book!;
         var active=j.Orders.FirstOrDefault();
+        long paid=active==null?0:VendorPolicy.Applied(j,active),reserved=active==null?0:VendorPolicy.Reserved(j,active);
         var seller=vendorTrip?.Seller??authorization??stops.Values.FirstOrDefault();
         return JsonSerializer.Serialize(new { Owner="SentinelWorkshop",Stage,Status=Clean(j.Last,160),
             Strategy=active?.Strategy.ToString(),Vendor=seller?.Vendor,Destination=seller?.Travel,
             UnitsLeft=plan.Needs.Values.Sum(n=>(long)n.Short),Purchases=session?.Purchases??0,
-            Paid=(active?.VendorDebit??0)-(active?.VendorFares??0),FareReserved=active?.VendorFares??0,
+            Paid=paid-reserved,FareReserved=reserved,
             SessionLeft=Math.Max(0,j.Vendors.SessionLimit-j.Vendors.Debited),
-            OrderLeft=Math.Max(0,j.Vendors.OrderLimit-(active?.VendorDebit??0)),
+            OrderLeft=Math.Max(0,j.Vendors.OrderLimit-paid),
             ProjectedGil=priceEstimate,Orders=j.Orders.Count,Crafts=session?.Crafts??-1,
             Diagnostic=interrupted!=Guid.Empty && j.Orders.FirstOrDefault()?.Id==interrupted ? faultCode.ToString():"None",
             Batch=j.Leves?.State??"None",Spent=j.Leves?.Spent??-1,Done=j.Leves?.Done??-1,Total=j.Leves?.Total??-1,

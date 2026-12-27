@@ -61,9 +61,18 @@ internal sealed record Offer(uint Item, string Name, uint Shop, string Vendor, u
     uint Npc=0,float X=0,float Y=0,float Z=0,uint Teleport=0,string Travel="");
 internal sealed record Reply(string Status, string Message, Guid Id, int? Balance, int? Cap, int Quantity, int Spent,
     int Earned, Offer[]? Rows, int Total, bool Review, uint Item=0, uint Currency=0, bool TurnIn=false, uint Shop=0, bool Workshop=false,
-    uint Npc=0,int ExpectedHeld=0,int MinRating=0,int Reserve=0,int Limit=0);
+    uint Npc=0,int ExpectedHeld=0,int MinRating=0,int Reserve=0,int Limit=0,
+    bool Material=false,bool Issued=false,int Requested=0,int Before=0,int Funds=0);
 internal static class Reconcile
 {
+    internal static bool MaterialReceipt(Ticket t,Reply r) =>
+        t.Ingredient && r.Material && r.Workshop && !r.TurnIn && r.Id==t.Id && r.Requested==t.Quantity &&
+        r.Item==t.Item && r.Shop==t.Shop && r.Npc==t.Npc && r.Currency==t.Currency &&
+        r.ExpectedHeld==t.ExpectedHeld && r.Reserve==t.Reserve && r.Limit==t.Limit && r.MinRating==0;
+    internal static bool ConfirmedNoDebit(Ticket t,Reply r,int held,long gil) =>
+        MaterialReceipt(t,r) && r.Status is "Failed" or "Cancelled" or "VendorUnavailable" or "InventoryFull" or "InsufficientCurrency" &&
+        !r.Review && !r.Issued && r.Quantity==0 && r.Spent==0 && r.Earned==0 && held==t.ExpectedHeld && gil==t.ExpectedGil;
+
     public static bool Apply(Journal j, Reply r, Session? s)
     {
         if (j.Pending is not { } ticket || ticket.Id != r.Id || !r.Workshop || ticket.Item!=r.Item || ticket.Currency!=r.Currency || ticket.TurnIn!=r.TurnIn || ticket.Shop!=r.Shop || r.Review || r.Status != "Completed" || r.Quantity <= 0 || r.Quantity != ticket.Quantity) return false;
@@ -81,7 +90,8 @@ internal static class Reconcile
         {
             if(ticket.Ingredient)
             {
-                if(order==null || ticket.Npc==0 || ticket.Currency!=1 || ticket.Wish!=Guid.Empty ||
+                if(!MaterialReceipt(ticket,r) || !r.Issued || r.Before!=ticket.ExpectedHeld || r.Funds!=ticket.ExpectedGil ||
+                    r.Balance!=ticket.ExpectedGil-ticket.Limit || order==null || ticket.Npc==0 || ticket.Currency!=1 || ticket.Wish!=Guid.Empty ||
                     ticket.Price<=0 || ticket.Yield<=0 || ticket.Quantity%ticket.Yield!=0 ||
                     ticket.Limit!=(long)ticket.Quantity/ticket.Yield*ticket.Price ||
                     r.Spent!=ticket.Limit || r.Earned!=0 || ticket.ExpectedGil-r.Spent<ticket.Reserve)return false;
@@ -220,8 +230,8 @@ internal sealed partial class Feature
             capRisk = false;
             Status(marketMessage); Persist(); return;
         }
-        if(ticket.Ingredient && (!result.Workshop || result.Item!=ticket.Item || result.Shop!=ticket.Shop ||
-            result.Npc!=ticket.Npc || result.Currency!=ticket.Currency))
+        if(ticket.Ingredient && (ReadStock() is not {} verified ||
+            !Reconcile.ConfirmedNoDebit(ticket,result,verified.Count(ticket.Item),Gil())))
         { if(running) Stop("Exchange could not prove the transaction identity. Review in Shopping lists.",false);return; }
         if (RequiresReview(result))
         { if (running) Stop("Check the outstanding receipt in Shopping Lists.", false); return; }
@@ -247,9 +257,7 @@ internal sealed partial class Feature
         { Tell("Resolve the outstanding request in Exchange first."); return; }
         if(t.Ingredient)
         {
-            if(!result.Workshop || result.Review || result.Quantity!=0 || result.Spent!=0 ||
-                result.Npc!=t.Npc || result.Shop!=t.Shop || result.Item!=t.Item ||
-                ReadStock() is not {} snapshot || snapshot.Count(t.Item)!=t.ExpectedHeld || Gil()!=t.ExpectedGil)
+            if(ReadStock() is not {} snapshot || !Reconcile.ConfirmedNoDebit(t,result,snapshot.Count(t.Item),Gil()))
             { Tell("No verified zero-change receipt. Pending vendor purchase retained.");return; }
             j.Vendors.Enabled=false;
         }
@@ -264,6 +272,8 @@ internal sealed partial class Feature
     private void Poll(Journal j, long now, bool cancelOrder = false)
     {
         if (j.Pending is not { } pending || now < marketAt && !cancelOrder) return;
+        if(running && !cancelOrder && pending.Ingredient && now>authorizationUntil)
+        { Stop("Material authorization expired. Check the outstanding receipt.");return; }
         marketAt = now+1500;
         Receive(j, Exchange(new { Op=cancelOrder ? "cancel":"status",pending.Id }));
     }

@@ -231,6 +231,7 @@ internal sealed partial class Feature
         if(!lease.TryAcquire())return Block("Another Sentinel activity is still running.");
         try
         {
+            batch.RestoreVendorLedger(j.Orders);
             batch.Attached=true;
             j.Orders.RemoveAll(o=>o.Batch==batch.Request.Id);
             j.Orders.AddRange(estimate.Orders);

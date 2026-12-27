@@ -205,7 +205,8 @@ internal sealed partial class Feature
             o.Id!=t.Order || session?.Order!=o.Id || t.Npc!=row.Npc || row.Item!=t.Item || t.Shop!=row.Shop ||
             t.Price!=row.Cost || t.Yield!=row.Yield || t.ExpectedHeld!=row.Held || t.ExpectedGil!=Gil() ||
             !j.Vendors.Allows(j,o,row.Item) || j.Vendors.Remaining(j,o,t.ExpectedGil)<t.Limit ||
-            ActiveLeves is {} b && (!b.Request.Buy || b.Charged>b.Request.MaxGil))return false;
+            ActiveLeves is {} b && (!b.Request.Buy || b.Charged>b.Request.MaxGil || !j.AllowLeveOrders ||
+                !LoadedLeveProvider() || !PeersReady()))return false;
         try
         {
             if(JsonConvert.DeserializeObject<Approval>(payload)?.Matches(t)!=true || ReadStock() is not {} bags ||

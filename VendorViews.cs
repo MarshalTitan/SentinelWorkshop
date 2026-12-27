@@ -13,13 +13,14 @@ internal sealed partial class Feature
         Heading(c,"Material vendors","Character permissions · Automatic chooses sources. Spending requires separate approval.");
         var o=j.Orders.FirstOrDefault();
         var v=j.Vendors;
+        long paid=o==null?0:VendorPolicy.Applied(j,o), reserved=o==null?0:VendorPolicy.Reserved(j,o);
         var first=vendorTrip?.Seller??authorization??stops.Values.FirstOrDefault();
         var state=Card(c,105,367,"Workshop · "+(o==null?"No order":catalog.All.GetValueOrDefault(o.Recipe)?.Name??"Production"),ObsidianIcon.Layers);
         long left=Math.Max(0,Math.Min(j.GilLimit-j.GilSpent,v.SessionLimit-v.Debited));
         Line(state,93,"Acquisition",o==null?"Automatic":Modes[Math.Clamp((int)o.Strategy,0,7)]);
         Line(state,132,"Destination",first==null?"—":Clean(first.Vendor+" · "+first.Travel,48));
-        Line(state,171,"NPC gil · fare reserved",$"{(o?.VendorDebit??0)-(o?.VendorFares??0):N0} · {o?.VendorFares??0:N0}");
-        Line(state,210,"Order left · session left",$"{Math.Max(0,v.OrderLimit-(o?.VendorDebit??0)):N0} · {left:N0}",Gold);
+        Line(state,171,"NPC gil · fare reserved",$"{paid-reserved:N0} · {reserved:N0}");
+        Line(state,210,"Order left · session left",$"{Math.Max(0,v.OrderLimit-paid):N0} · {left:N0}",Gold);
         Line(state,249,"Projected stops · gil",stops.Count>0?$"{stops.Values.Select(x=>x.Npc).Distinct().Count()} · ~{priceEstimate:N0}":"Awaiting verified quotes");
         Hint(state,286,supplyReason.Length>0?supplyReason:j.Last,Gold);
         if(state.Button("shopping","Review receipts",15,310,210,42))settings.Page=9;

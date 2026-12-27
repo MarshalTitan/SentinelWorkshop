@@ -19,11 +19,16 @@ public sealed class VendorPolicy
     public int OrderLimit, SessionLimit, UnitLimit, MinGil, MaxFare;
     public long Debited, Fares;
 
+    internal static long Applied(Journal j,Order o) =>
+        j.Leves is {Attached:true} b && b.Request.Id==o.Batch ? Math.Max(o.VendorDebit,b.VendorDebit) : o.VendorDebit;
+    internal static long Reserved(Journal j,Order o) =>
+        j.Leves is {Attached:true} b && b.Request.Id==o.Batch ? Math.Max(o.VendorFares,b.VendorFares) : o.VendorFares;
+
     internal long Remaining(Journal j,Order o,long gil)
     {
         if(!Enabled || !j.BuyMaterials || MinGil<0 || Debited<0 || j.GilSpent<0 || o.VendorDebit<0 ||
             j.GilLimit<0 || o.Strategy==AcquisitionMode.SelfSufficient || gil<MinGil)return 0;
-        return Math.Max(0,Math.Min(Math.Min(gil-MinGil,OrderLimit-o.VendorDebit),
+        return Math.Max(0,Math.Min(Math.Min(gil-MinGil,OrderLimit-Applied(j,o)),
             Math.Min(SessionLimit-Debited,j.GilLimit-j.GilSpent)));
     }
 
@@ -61,6 +66,11 @@ public sealed class VendorPolicy
 
     internal void Debit(Journal j,Order o,int amount,bool travel)
     {
+        if(j.Leves is {Attached:true} b && b.Request.Id==o.Batch)
+        {
+            b.VendorDebit=Applied(j,o)+amount;
+            if(travel)b.VendorFares=Reserved(j,o)+amount;
+        }
         Debited+=amount;
         o.VendorDebit+=amount;
         if(travel) { Fares+=amount;o.VendorFares+=amount; }

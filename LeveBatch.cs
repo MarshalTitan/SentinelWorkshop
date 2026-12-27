@@ -45,6 +45,14 @@ public sealed class LeveBatch
     public LeveSpec Request = new();
     public string State = "Queued", Message = "Waiting for the Workshop queue.";
     public int Spent, Charged, PurchaseFloor;
+    // The logical order is the entire handoff. Resume rebuilds child recipe rows.
+    public long VendorDebit, VendorFares;
+    internal void RestoreVendorLedger(IEnumerable<Order> prior)
+    {
+        var linked=prior.Where(o=>o.Batch==Request.Id).ToArray();
+        VendorDebit=Math.Max(VendorDebit,linked.Sum(o=>Math.Max(0,o.VendorDebit)));
+        VendorFares=Math.Max(VendorFares,linked.Sum(o=>Math.Max(0,o.VendorFares)));
+    }
     public long? LastGil;
     public int Done, Total, Seconds, Cost=-1;
     public Dictionary<uint,int> Goals=[], HqFloor=[];

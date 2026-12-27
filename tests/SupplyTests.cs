@@ -61,7 +61,13 @@ internal static class SupplyTests
                 // Simulate interruption after submission. Only reconcile the exact receipt.
                 j=JsonConvert.DeserializeObject<Journal>(JsonConvert.SerializeObject(j))!;
                 v=j.Vendors;o=j.Orders[0];
-                var reply=new Reply("Completed","",t.Id,null,null,qty,cost,0,null,0,false,t.Item,1,false,t.Shop,true,t.Npc,t.ExpectedHeld,0,500,cost);
+                var reply=new Reply("Completed","",t.Id,wallet-cost,null,qty,cost,0,null,0,false,t.Item,1,false,t.Shop,true,t.Npc,t.ExpectedHeld,0,500,cost,
+                    true,true,qty,t.ExpectedHeld,wallet);
+                var cancelled=reply with {Status="Cancelled",Quantity=0,Spent=0,Issued=false};
+                Check(Reconcile.ConfirmedNoDebit(t,cancelled,t.ExpectedHeld,wallet) &&
+                    !Reconcile.ConfirmedNoDebit(t,cancelled with {Issued=true},t.ExpectedHeld,wallet) &&
+                    !Reconcile.ConfirmedNoDebit(t,cancelled,t.ExpectedHeld+1,wallet) &&
+                    !Reconcile.ConfirmedNoDebit(t,cancelled,t.ExpectedHeld,wallet-1),"cancellation requires no issue or debit");
                 Check(j.Pending==t && !Reconcile.Apply(j,reply with {Id=Guid.NewGuid()},null) &&
                     !Reconcile.Apply(j,reply with {Review=true},null) && !Reconcile.Apply(j,reply with {Spent=cost+1},null),"uncertain pending");
                 Check(Reconcile.Apply(j,reply,null) && !Reconcile.Apply(j,reply,null),"post-restart exactly once");
@@ -83,6 +89,24 @@ internal static class SupplyTests
             if(step.Final)o.Done++;else sub++;
         }
         Check(sub==100 && o.Done==100 && stock.Count(101)==100 && Plan.Build(book,j,stock,true).Crafts==0,"complete");
+        var settings=new Settings();
+        var owner=settings.Open(1);
+        owner.Vendors=new(){Enabled=true,OrderLimit=1000,SessionLimit=2000,UnitLimit=10};
+        owner.BuyMaterials=true;owner.GilLimit=5000;
+        Check(!settings.Open(2).Vendors.Enabled && !settings.Open(2).BuyMaterials,"character scope");
+        var batch=new LeveBatch{Attached=true,Request=new(){Id=Guid.NewGuid(),Buy=true,MaxGil=5000}};
+        owner.Leves=batch;
+        var row=new Order{Batch=batch.Request.Id};
+        owner.Vendors.Debit(owner,row,500,false);
+        owner.Vendors.Debit(owner,row,100,true);
+        batch.RestoreVendorLedger([row]);
+        var reopened=JsonConvert.DeserializeObject<Journal>(JsonConvert.SerializeObject(owner))!;
+        var rebuilt=new Order{Batch=batch.Request.Id};
+        Check(reopened.Vendors.Remaining(reopened,rebuilt,5000)==400 &&
+            VendorPolicy.Reserved(reopened,rebuilt)==100,"linked order survives interruption and replan");
+        reopened.Vendors.Debit(reopened,rebuilt,400,false);
+        Check(reopened.Vendors.Remaining(reopened,new Order{Batch=batch.Request.Id},5000)==0 &&
+            reopened.Vendors.Remaining(reopened,new Order(),5000)==1000,"batch cap survives product transitions");
         Console.WriteLine("PASS simulated 100 finals / 100 intermediate crafts / 200 purchased / 400 gathered / 50 drops / two sellers with restart and receipt checks");
     }
 }
