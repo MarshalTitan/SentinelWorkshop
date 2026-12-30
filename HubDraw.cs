@@ -25,6 +25,7 @@ internal sealed partial class Feature
         if ((uint)requested >= Pages.Length) return false;
         var ctx = ImGui.GetCurrentContext();
         if (ctx.Handle == null || ctx.CurrentWindowStack.Size < 2) return false;
+        using var hostTheme = EmbeddedTheme.Inherit();
         drawingInHub = true;
         try
         {
@@ -46,7 +47,9 @@ internal sealed partial class Feature
             {
                 if (!shown) return true;
                 var area = ImGui.GetContentRegionAvail();
-                float unit = Math.Max(.25f,ImGui.GetIO().FontGlobalScale) * .78f * settings.Design.TextScale;
+                // The host scale already includes DPI. Preserve the old fallback for older Hubs.
+                float unit = .78f * (hostTheme.Present ? hostTheme.Scale :
+                    Math.Max(.25f,ImGui.GetIO().FontGlobalScale) * settings.Design.TextScale);
                 unit = Math.Clamp(area.X / 810f,unit * .8f,unit);
                 var width = Math.Max(810,area.X / unit);
                 var start = ImGui.GetCursorScreenPos();

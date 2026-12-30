@@ -20,6 +20,41 @@ internal static class SurfaceTests
             if (!io.Fonts.Build()) throw new InvalidOperationException("Font build");
             var options = new Settings();
             using var feature = Demo.Create(options);
+            // Start with Hub open and a different standalone theme. Inspect the
+            // actual canvas vertices inside the nested panel before any local draw.
+            io.DisplaySize = new Vector2(1920, 1080);
+            const uint marker = 0xe34de3;
+            var localTheme = options.Theme;
+            var localSize = options.Design.TextScale;
+            foreach (var host in new[] { Obsidian.Theme, 1, Obsidian.Theme })
+            {
+                ImGui.NewFrame();
+                ImGui.SetNextWindowSize(new Vector2(1200, 800));
+                ImGui.Begin("Cold Hub");
+                ImGui.BeginChild("Production");
+                using (Appearance.Preview(ThemeSpec.BuiltIns[host] with { Header = marker }))
+                using (EmbeddedTheme.Publish(host))
+                using (Appearance.Preview(ThemeSpec.BuiltIns[host == 1 ? Obsidian.Theme : 1]))
+                {
+                    var owner = Appearance.Current;
+                    if (!feature.DrawHub("production") || Appearance.Current != owner || ObsidianStyle.Active ||
+                        options.Theme != localTheme || options.Design.TextScale != localSize)
+                        throw new Exception("Hub altered the standalone appearance");
+                }
+                ImGui.EndChild();
+                ImGui.End();
+                ImGui.Render();
+                var data = ImGui.GetDrawData();
+                bool painted = false;
+                for (int i = 0; i < data.CmdListsCount; i++)
+                {
+                    var list = new ImDrawListPtr(data.CmdLists[i]);
+                    foreach (var vertex in list.VtxBuffer)
+                        painted |= (vertex.Col & 0xffffff) == marker;
+                }
+                if (!painted) throw new Exception("Hub heading did not use the host palette");
+            }
+
             using var panel = new SentinelPanel(options, "Sentinel Workshop", feature.Pages, () => { }, feature.Draw) { Open = true };
             var themes = Enumerable.Range(0, 6).Select(local => (local, (ThemeSpec?)null))
                 .Concat(ThemeSpec.BuiltIns.Select(spec => (Obsidian.Theme, (ThemeSpec?)spec)));
@@ -61,6 +96,7 @@ internal static class SurfaceTests
             foreach (var width in new[] { 440f, 1350f })
             {
                 using var preview = Appearance.Preview(theme);
+                using var hostTheme = EmbeddedTheme.Publish(Obsidian.Theme);
                 for (int i = 0; i < targets.Length; i++)
                 {
                     ImGui.NewFrame();

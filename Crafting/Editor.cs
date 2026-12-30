@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dalamud.Bindings.ImGui;
+using ObsidianStyle = SentinelCore.UI.ObsidianStyle;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using Lumina.Excel.Sheets;
@@ -256,12 +257,12 @@ internal sealed partial class CraftEngine
         if (ImGui.CollapsingHeader("Solver and ingredient settings"))
         {
             if (ImGui.Combo("Ingredients",ref config.Ingredients,Materials,Materials.Length)) save();
-            if (ImGui.Checkbox("Prefer HQ subcrafts",ref config.PreferHqSubcrafts)) save();
-            if (ImGui.Checkbox("Require 100% HQ subcrafts",ref config.RequireHqSubcrafts)) save();
-            if (ImGui.Checkbox("Reserve HQ ingredients for final crafts",ref config.ReserveHqForFinal)) save();
+            if (ObsidianStyle.Checkbox("Prefer HQ subcrafts",ref config.PreferHqSubcrafts)) save();
+            if (ObsidianStyle.Checkbox("Require 100% HQ subcrafts",ref config.RequireHqSubcrafts)) save();
+            if (ObsidianStyle.Checkbox("Reserve HQ ingredients for final crafts",ref config.ReserveHqForFinal)) save();
             ImGui.TextWrapped("Requiring HQ takes priority over speed. Reserving HQ limits subcrafts to normal ingredients, including when using custom rotations.");
             if (ImGui.SliderInt("Timeout",ref config.SolverTimeout,5,90,"%d seconds")) save();
-            if (ImGui.Checkbox("Allow Raphael after a failed custom simulation", ref config.AllowRaphaelFallback)) save();
+            if (ObsidianStyle.Checkbox("Allow Raphael after a failed custom simulation", ref config.AllowRaphaelFallback)) save();
             var fallbacks = new[]{"Pause"}.Concat(config.Rotations.Select(x=>x.Name)).ToArray();
             var idx = Math.Max(0,Array.IndexOf(fallbacks,config.Fallback));
             if (ImGui.Combo("If Raphael fails",ref idx,fallbacks,fallbacks.Length))
@@ -297,7 +298,7 @@ internal sealed partial class CraftEngine
         }
         if (ImGui.CollapsingHeader("Match recipes automatically"))
         {
-            if (ImGui.Checkbox("Enable automatic matching",ref r.Auto)) save();
+            if (ObsidianStyle.Checkbox("Enable automatic matching",ref r.Auto)) save();
             ImGui.TextWrapped("Zero means any value. Exact recipes precede filtered profiles. Equally specific profiles follow list order.");
             int job = r.Job == 0 ? 0 : r.Job-7;
             if (ImGui.Combo("Job",ref job,Jobs,Jobs.Length)) { r.Job = job == 0 ? 0 : job+7;save(); }
