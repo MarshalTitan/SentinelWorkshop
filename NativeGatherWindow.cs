@@ -72,7 +72,8 @@ internal sealed partial class Feature
             else
             {
                 r.IgnoreUntil[r.Node]=now+4500;
-                r.Next=now+700;r.Node=0;r.Point=0;
+                r.Next=nav.Optimization.Enabled && nav.Optimization.ResumeAfterInteraction ? now : now+700;
+                r.Node=0;r.Point=0;
                 dirty=true;
             }
             r.Opened=0;

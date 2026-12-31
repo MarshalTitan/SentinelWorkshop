@@ -11,6 +11,58 @@ namespace SentinelWorkshop;
 
 internal sealed partial class Feature
 {
+    // Timer fallback for rejected or unanswered requests. Only a native
+    // acknowledgement for the same action may bypass its wait.
+    internal enum TravelAck { None, Mount, Dismount, Teleport }
+    internal static bool CanContinue(TravelAck expected, bool mounted, bool airborne, bool atDestination,
+        bool transitioning, bool fastMount, bool fastDismount, bool fastTransfer)
+        => !transitioning && (expected switch
+        {
+            TravelAck.Mount => fastMount && mounted,
+            TravelAck.Dismount => fastDismount && !mounted && !airborne,
+            TravelAck.Teleport => fastTransfer && atDestination,
+            _ => false
+        });
+
+    private bool TravelReady(ref TravelAck expected, long delayUntil, long now, uint destination)
+    {
+        var settings=nav.Optimization;
+        if (now<delayUntil && (!settings.Enabled || expected==TravelAck.None ||
+            !CanContinue(expected,condition![Mounted],condition[InFlight],client!.TerritoryType==destination,
+                condition[MountOrOrnamentTransition] || condition[Mounting] || condition[Mounting71] ||
+                condition[Casting] || condition[BetweenAreas] || condition[BetweenAreas51] ||
+                condition[Jumping] || condition[Jumping61] || objects?.LocalPlayer is not { IsCasting:false, IsTargetable:true },
+                settings.FastMounting,settings.FastDismount,settings.ResumeAfterTeleport))) return false;
+        expected=TravelAck.None;
+        return true;
+    }
+
+    private long NextApproach(long now,int normalMs) =>
+        nav.Optimization.Enabled && nav.Optimization.AdaptiveUpdates ? now : now+normalMs;
+
+    private bool UseWorkshopFlight => nav.TravelPreferences.UseFlight!=false &&
+        (!nav.Optimization.Enabled || nav.Optimization.PreferFlight);
+
+    private bool ShouldMountForTrip(float distance)
+    {
+        if (nav.TravelPreferences.UseMount==false) return false;
+        var p=nav.Optimization;
+        return p.Enabled && p.FastMounting ? p.ShouldMount(distance,nav.CanFly && UseWorkshopFlight) : distance>65;
+    }
+
+    private unsafe bool TryWorkshopMount()
+    {
+        var am=ActionManager.Instance();
+        if (am==null || am->AnimationLock>0 || am->ActionQueued) return false;
+        var prefs=nav.TravelPreferences;
+        var state=PlayerState.Instance();
+        if (prefs.UseMountRoulette!=true && prefs.MountId is uint id && id>0 &&
+            state!=null && state->IsMountUnlocked(id) && am->GetActionStatus(ActionType.Mount,id)==0)
+            return am->UseAction(ActionType.Mount,id);
+        return prefs.UseMountRoulette!=false && am->GetActionStatus(ActionType.GeneralAction,9)==0 &&
+            am->UseAction(ActionType.GeneralAction,9);
+    }
+
     // The endpoint must still belong to the current node as well as our MTR caller.
     internal static bool OwnNativePath(Vector3? endpoint,IReadOnlyList<Vector3>? path) =>
         endpoint is {} end && path is {Count:>0} && path[^1]==end;
@@ -73,16 +125,18 @@ internal sealed partial class Feature
                 HaltNative(r);
                 r.Node=point.GameObjectId;
                 r.Point=point.BaseId;
-                r.Next=now+300;
+                r.Next=NextApproach(now,300);
                 return;
             }
         }
         if (point!=null && Vector3.Distance(position,point.Position)<=3.5f)
         {
             if (movingNow || r.Path!=null || r.Endpoint!=null)
-            { HaltNative(r);r.Next=now+400;return; }
+            { HaltNative(r);r.Next=NextApproach(now,400);return; }
             if (condition![Mounted]) { NativeDismount(r,now);return; }
             if (condition[InFlight] || condition[Jumping] || condition[Jumping61]) return;
+            var actions=ActionManager.Instance();
+            if (actions==null || actions->AnimationLock>0 || actions->ActionQueued) return;
             var target=TargetSystem.Instance();
             if (target==null || !point.IsTargetable || point.Address==0) return;
             target->OpenObjectInteraction((GameObject*)point.Address);
@@ -122,12 +176,12 @@ internal sealed partial class Feature
         if (point==null && r.Search is not {Length:>0})
         { Stop($"No gathering coordinates for {catalog.Name(r.Item)}. Use GatherBuddy or approach a node.");return; }
         var raw=point?.Position ?? r.Search![r.Probe%r.Search.Length];
-        if (!condition![Mounted] && !r.AttemptedMount && Vector2.Distance(new(position.X,position.Z),new(raw.X,raw.Z))>65)
+        if (!condition![Mounted] && !r.AttemptedMount &&
+            ShouldMountForTrip(Vector2.Distance(new(position.X,position.Z),new(raw.X,raw.Z))))
         {
-            var am=ActionManager.Instance();
             r.AttemptedMount=true;
-            if (am!=null && am->GetActionStatus(ActionType.GeneralAction,9)==0 && am->UseAction(ActionType.GeneralAction,9))
-            { r.Next=now+2200;return; }
+            if (TryWorkshopMount())
+            { r.Await=TravelAck.Mount;r.Next=now+2200;return; }
         }
         if (point==null) r.Probe++;
         var floor=nav.Floor(raw with {Y=raw.Y+3f},false,point==null ? 18f : 3f);
@@ -138,7 +192,7 @@ internal sealed partial class Feature
         if (point==null && Vector3.Distance(position,destination)<6f) { r.Next=now+550;return; }
         var state=PlayerState.Instance();
         var distance=Vector3.Distance(position,destination);
-        r.Flying=FlyToNode(condition[InFlight],condition[Mounted],state!=null && state->CanFly,nav.CanFly,
+        r.Flying=FlyToNode(condition[InFlight],condition[Mounted],state!=null && state->CanFly && UseWorkshopFlight,nav.CanFly,
             distance,nav.CanFly && distance>45f ? nav.Landable(destination) : null);
         r.Start=position;r.Destination=destination;
         r.Query=new(TimeSpan.FromSeconds(18));

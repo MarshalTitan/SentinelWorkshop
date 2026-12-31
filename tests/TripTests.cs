@@ -34,6 +34,16 @@ internal static class TripTests
         Check(!Feature.FlyToNode(false,true,true,true,45,true),"short approach stays grounded");
         Check(Feature.FlyToNode(true,true,true,true,5,true),"avoid switching to ground in the air");
 
+        foreach (var ack in Enum.GetValues<Feature.TravelAck>())
+        {
+            bool enabled=ack!=Feature.TravelAck.None;
+            bool mounted=ack==Feature.TravelAck.Mount;
+            Check(Feature.CanContinue(ack,mounted,false,true,false,true,true,true)==enabled,"matching acknowledgement");
+            Check(!Feature.CanContinue(ack,mounted,false,true,true,true,true,true),"animation wait");
+            Check(!Feature.CanContinue(ack,mounted,false,true,false,false,false,false),"disabled optimization");
+            Check(!Feature.CanContinue(ack,!mounted,false,false,false,true,true,true),"wrong mount state or wrong zone");
+        }
+        Check(!Feature.CanContinue(Feature.TravelAck.Dismount,false,true,true,false,true,true,true),"no airborne interaction");
         var desk=new Vector3(50.3443f,31.1418f,-737.427f);
         var near=desk+new Vector3(0,0,2);
         var start=desk+new Vector3(30,0,20);

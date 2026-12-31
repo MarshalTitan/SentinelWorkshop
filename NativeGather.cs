@@ -20,6 +20,7 @@ internal sealed partial class Feature
         internal uint Point;
         internal ulong Node;
         internal bool Flying;
+        internal TravelAck Await;
         internal Vector3 Destination, Start;
         internal Vector3? Endpoint;
         internal Task<List<Vector3>>? Path;
@@ -120,7 +121,8 @@ internal sealed partial class Feature
             condition[Performing] || condition[OccupiedSummoningBell] || plan.Error.Length>0)
         { Stop("Gathering interrupted. Check character, equipment and route.");return; }
         CountNative(j,r,stock,now);
-        if (now<r.Next) return;
+        if (!TravelReady(ref r.Await,r.Next,now,r.Site.Zone)) return;
+        r.Next=0;
         if (Window("SelectYesno"))
         {
             if (!NativeExitPrompt(r,now)) Stop("Resolve the game prompt before gathering.");
@@ -154,11 +156,15 @@ internal sealed partial class Feature
         }
         if (!stock.Space(Math.Max(j.Reserve,j.Farms.Find(x=>x.Id==j.Orders[0].Farm)?.Free??0)))
         { Stop("Gathering reached your inventory reserve.");return; }
-        if (condition[Casting] || condition[MountOrOrnamentTransition] || condition[Mounting] ||
+        if (condition[Casting] || me.IsCasting || condition[MountOrOrnamentTransition] || condition[Mounting] || condition[Mounting71] ||
             condition[Occupied] || condition[OccupiedInEvent] || condition[OccupiedInQuestEvent]) return;
         if (!r.Equipped)
         {
-            if (condition[Mounted]) { NativeDismount(r,now);return; }
+            // A different job or a teleport still requires dismounting.
+            var prefs=nav.Optimization;
+            if (condition[Mounted] && !(prefs.Enabled && prefs.RemainMounted && zone==site.Zone &&
+                player!.ClassJob.RowId==site.Job && equipJob==0))
+            { NativeDismount(r,now);return; }
             if (!Gear(j,site.Job,now)) return;
             r.Equipped=true;
         }
@@ -174,13 +180,16 @@ internal sealed partial class Feature
             if(!ApproveTravel(r.Teleport))return;
             if (!pi!.GetIpcSubscriber<uint,byte,bool>("Lifestream.Teleport").InvokeFunc(r.Teleport,0))
             { Stop($"Lifestream declined teleport to {site.Area}.");return; }
-            r.TeleportSent=true;r.Next=now+900;
+            r.TeleportSent=true;r.Await=TravelAck.Teleport;r.Next=now+900;
             Status($"Traveling to {site.Area} · {catalog.Name(r.Item)}");
             return;
         }
         if (!r.Arrived)
         {
-            r.Arrived=true;r.Deadline=now+180000;r.Next=now+800;
+            if (r.TeleportSent && Loaded("Lifestream") && Gate<bool>("Lifestream.IsBusy"))
+            { Status("Waiting for Lifestream to finish gathering travel."); return; }
+            r.Arrived=true;r.Deadline=now+180000;
+            r.Next=nav.Optimization.Enabled && nav.Optimization.ResumeAfterTeleport && nav.IsReady ? now : now+800;
             Status($"Checking {Job(site.Job)} nodes · {site.Area}");
             return;
         }
@@ -215,6 +224,6 @@ internal sealed partial class Feature
     {
         var am=ActionManager.Instance();
         if (am!=null && am->GetActionStatus(ActionType.Mount,0)==0)
-        { am->UseAction(ActionType.Mount,0);r.Next=now+1200; }
+        { if (am->UseAction(ActionType.Mount,0)) r.Await=TravelAck.Dismount;r.Next=now+1200; }
     }
 }

@@ -17,6 +17,7 @@ internal sealed partial class Feature
         internal readonly Vector3 Destination=new(row.X,row.Y,row.Z);
         internal long Next=now,Until=now+180000;
         internal bool TeleportSent,MountTried,Flying;
+        internal TravelAck Await;
         internal int Paths,LandAttempts;
         internal Vector3? End;
         internal CancellationTokenSource? Query;
@@ -72,7 +73,8 @@ internal sealed partial class Feature
 
     private unsafe void CheckVendor(Journal j,Order o,long now)
     {
-        if(vendorTrip is not {} t || now<t.Next)return;
+        if(vendorTrip is not {} t || !TravelReady(ref t.Await,t.Next,now,t.Seller.Territory))return;
+        t.Next=0;
         var r=t.Seller;
         if(!lease.IsHeld || !travelHeld || !Loaded("SentinelExchange") || !nav.Compatible ||
             !j.Vendors.Allows(j,o,r.Item) || !j.Vendors.Travel || !Live ||
@@ -83,7 +85,8 @@ internal sealed partial class Feature
         { Stop("Vendor travel timed out. Review the destination before restarting.");return; }
         if(!plan.Needs.TryGetValue(r.Item,out var need) || need.Short<=0)
         { CancelVendorTrip();dirty=true;return; }
-        if(objects?.LocalPlayer is not {} me || !me.IsTargetable || condition[Casting] || condition[Occupied] ||
+        if(objects?.LocalPlayer is not {} me || !me.IsTargetable || me.IsCasting || condition[Casting] || condition[Occupied] ||
+            condition[Mounting] || condition[Mounting71] || condition[MountOrOrnamentTransition] ||
             condition[OccupiedInEvent] || condition[OccupiedInQuestEvent])return;
         if(nav.Busy && !nav.Owns || nav.Owns && !OwnNativePath(t.End,nav.Waypoints))
         { Stop("Vendor path no longer belongs to Workshop.");return; }
@@ -109,7 +112,7 @@ internal sealed partial class Feature
             if(!ApproveTravel(r.Teleport))return;
             if(!pi!.GetIpcSubscriber<uint,byte,bool>("Lifestream.Teleport").InvokeFunc(r.Teleport,0))
             { Stop("Lifestream declined the vendor teleport. Check the reserved fare.");return; }
-            t.Next=now+1200;
+            t.Await=TravelAck.Teleport;t.Next=now+1200;
             Status($"Teleporting · {r.Travel} · {r.Vendor}");
             return;
         }
@@ -117,12 +120,12 @@ internal sealed partial class Feature
         float distance=Vector3.Distance(me.Position,t.Destination);
         if(InRange(r))
         {
-            if(nav.Owns){nav.Stop();t.Next=now+450;return;}
+            if(nav.Owns){nav.Stop();t.Next=NextApproach(now,450);return;}
             if(condition[Mounted])
             {
                 if(t.LandAttempts>=3){Stop("Land near the vendor and resume.");return;}
                 if(am->GetActionStatus(ActionType.Mount,0)==0)
-                { t.LandAttempts++;am->UseAction(ActionType.Mount,0);t.Next=now+1500; }
+                { t.LandAttempts++;if(am->UseAction(ActionType.Mount,0))t.Await=TravelAck.Dismount;t.Next=now+1500; }
                 return;
             }
             if(condition[InFlight] || condition[Jumping] || condition[Jumping61])return;
@@ -136,15 +139,15 @@ internal sealed partial class Feature
         if(!nav.IsReady){Status(nav.Status+" · "+r.Vendor);t.Next=now+700;return;}
         if(t.Path==null)
         {
-            if(!condition[Mounted] && !t.MountTried && distance>65)
+            if(!condition[Mounted] && !t.MountTried && ShouldMountForTrip(distance))
             {
                 t.MountTried=true;
-                if(am->GetActionStatus(ActionType.GeneralAction,9)==0 && am->UseAction(ActionType.GeneralAction,9))
-                { t.Next=now+2400;return; }
+                if(TryWorkshopMount())
+                { t.Await=TravelAck.Mount;t.Next=now+2400;return; }
             }
             if(++t.Paths>2){RefuseVendor(r,"No safe path to "+r.Vendor+".");return;}
             var state=PlayerState.Instance();
-            t.Flying=FlyToNode(condition[InFlight],condition[Mounted],state!=null && state->CanFly,
+            t.Flying=FlyToNode(condition[InFlight],condition[Mounted],state!=null && state->CanFly && UseWorkshopFlight,
                 nav.CanFly,distance,nav.CanFly && distance>45 ? nav.Landable(t.Destination) : null);
             t.Query=new(TimeSpan.FromSeconds(18));
             t.Path=nav.Calculate(me.Position,t.Destination,t.Flying,t.Query.Token,1.8f);

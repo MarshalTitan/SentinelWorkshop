@@ -21,6 +21,7 @@ internal sealed partial class Feature
     private const uint AppraiserShop=3866626, AppraiserTalk=721585, ScripStore=3801094, ScripHandler=3539066;
     private enum DeskStage { Idle, Start, Teleporting, Approach, Opening }
     private DeskStage deskStage;
+    private TravelAck deskAck;
     private bool ToAppraiser => deskStage!=DeskStage.Idle;
     private bool buyingAtDesk, selectedDesk, dismounted;
     private ulong departingActor;
@@ -117,7 +118,7 @@ internal sealed partial class Feature
         deskStage=DeskStage.Start;
         deskLimit=now+20000; deskNext=now;
         departureZone=client!.TerritoryType;
-        selectedDesk=dismounted=false; greetings=0;
+        selectedDesk=dismounted=false; greetings=0; deskAck=TravelAck.None;
         Status("Preparing travel · "+DeskName);
     }
 
@@ -154,7 +155,8 @@ internal sealed partial class Feature
 
     private unsafe void CheckAppraiserTrip(long now)
     {
-        if (!ToAppraiser || now<deskNext) return;
+        if (!ToAppraiser || !TravelReady(ref deskAck,deskNext,now,MorDhona)) return;
+        deskNext=0;
         if (!Live || !lease.IsHeld || !Loaded("Lifestream") || !nav.Compatible || !Loaded("SentinelExchange") ||
             condition![InCombat] || condition[InFlight] || condition[Crafting] || condition[PreparingToCraft])
         { Stop("Exchange travel interrupted. Check plugins and character state."); return; }
@@ -183,7 +185,11 @@ internal sealed partial class Feature
             if (deskWalk!=null) Stop("A different activity interrupted the walk to "+DeskName+".");
             return;
         }
-        if (Gate<bool>("Lifestream.IsBusy")) { Stop("Another Lifestream request interrupted Exchange travel."); return; }
+        if (Gate<bool>("Lifestream.IsBusy"))
+        {
+            if (deskStage==DeskStage.Teleporting) { Status("Waiting for Lifestream to finish Exchange travel."); return; }
+            Stop("Another Lifestream request interrupted Exchange travel."); return;
+        }
         if (deskStage==DeskStage.Start)
         {
             if (nav.Busy)
@@ -197,6 +203,7 @@ internal sealed partial class Feature
                 if (!pi!.GetIpcSubscriber<uint,byte,bool>("Lifestream.Teleport").InvokeFunc(Toll,0))
                 { Stop("Lifestream declined travel to Revenant’s Toll."); return; }
                 deskStage=DeskStage.Teleporting; deskLimit=now+90000; deskNext=now+1000;
+                if (zone!=MorDhona) deskAck=TravelAck.Teleport;
                 Status("Teleporting to Revenant’s Toll · "+DeskName);
                 return;
             }
@@ -212,7 +219,7 @@ internal sealed partial class Feature
         {
             var am=ActionManager.Instance();
             if (!dismounted && am!=null && am->GetActionStatus(ActionType.GeneralAction,23)==0)
-            { dismounted=am->UseAction(ActionType.GeneralAction,23); deskNext=now+1000; }
+            { dismounted=am->UseAction(ActionType.GeneralAction,23);if (dismounted) deskAck=TravelAck.Dismount;deskNext=now+1000; }
             return;
         }
         ApproachDesk(me.Position,now);
@@ -228,9 +235,12 @@ internal sealed partial class Feature
         {
             if (movingNow)
             {
-                nav.Stop(); deskWalk=null; deskNext=now+450;
+                nav.Stop(); deskWalk=null; deskNext=NextApproach(now,450);
                 return;
             }
+            var actions=ActionManager.Instance();
+            if (actions==null || actions->AnimationLock>0 || actions->ActionQueued ||
+                condition![MountOrOrnamentTransition] || condition[Mounting] || condition[Mounting71]) return;
             var target=TargetSystem.Instance();
             if (target==null) return;
             CancelDeskQuery(); deskWalk=null;

@@ -453,8 +453,10 @@ internal sealed partial class Feature
             bool crafting = condition[Crafting] || condition[PreparingToCraft] || condition[ExecutingCraftingAction];
             if (crafting && now>=settleUntil)
             { Stop("Craft confirmed. Close the Crafting Log and resume.");return; }
-            if (closeLogAt!=long.MaxValue && now<closeLogAt) return;
-            if (lease.IsHeld && now>=closeLogAt && engine?.CompletedLogReady(completedRecipe)==true)
+            bool early=closeLogAt!=long.MaxValue && now<closeLogAt;
+            if (early && !(nav.Optimization.Enabled && nav.Optimization.ResumeAfterInteraction && lease.IsHeld &&
+                engine?.CompletedLogReady(completedRecipe)==true)) return;
+            if (lease.IsHeld && closeLogAt!=long.MaxValue && (early || engine?.CompletedLogReady(completedRecipe)==true))
             {
                 if (!RefreshReadiness(now)) return;
                 var repeatFarm=j.Farms.Find(x=>x.Id==order.Farm);
@@ -472,7 +474,7 @@ internal sealed partial class Feature
                     StartCraft(j,order,repeat,repeatFarm,now,true);
                     return;
                 }
-                if (crafting && engine.CloseCompletedLog(completedRecipe)) closeLogAt=long.MaxValue;
+                if (crafting && engine!.CloseCompletedLog(completedRecipe)) closeLogAt=long.MaxValue;
             }
             if (crafting) return;
         }
