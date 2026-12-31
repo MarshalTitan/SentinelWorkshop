@@ -16,17 +16,17 @@
       },
       "MarshalTitan.SentinelCore": {
         "type": "Direct",
-        "requested": "[0.13.0.1, 0.13.0.1]",
-        "resolved": "0.13.0.1",
-        "contentHash": "NraKbbskNnxRe2MOEt+Qxx0BUeMSv7TshRFos/IoxZHl+kVvy7748P6yjdcVxBfAwKZwKjT1W9ZvVVzbHS1UOA=="
+        "requested": "[0.13.0.2, 0.13.0.2]",
+        "resolved": "0.13.0.2",
+        "contentHash": "EAs6vR1X8jIDyNCp8Ut9c/AMdSXU4pb73DBc6aqPObc3dFXi4uynU/p1BkqhEE/IQL6lvKkf25ck5lZH6+/kxA=="
       },
       "MarshalTitan.SentinelCore.UI": {
         "type": "Direct",
-        "requested": "[0.13.0.1, 0.13.0.1]",
-        "resolved": "0.13.0.1",
-        "contentHash": "irE3fMDPzKXKxodDFoAtkhP/5v3wlsGGWMYNpIPsUUMxglEg9JbaNlhNMEenUPP4h93wvtZfVTzsCWulc+QQpw==",
+        "requested": "[0.13.0.2, 0.13.0.2]",
+        "resolved": "0.13.0.2",
+        "contentHash": "4wNxMxN8w/N0jR2X/HCwbhyQu+X83+PnkoYaezR3/KqgMO39slDsMMcbcyEuiCWd8IP9hXq04izUyVEA8UP7hw==",
         "dependencies": {
-          "MarshalTitan.SentinelCore": "0.13.0.1"
+          "MarshalTitan.SentinelCore": "0.13.0.2"
         }
       }
     }
