@@ -90,6 +90,7 @@ internal sealed partial class Feature
             condition[OccupiedInEvent] || condition[OccupiedInQuestEvent])return;
         if(nav.Busy && !nav.Owns || nav.Owns && !OwnNativePath(t.End,nav.Waypoints))
         { Stop("Vendor path no longer belongs to Workshop.");return; }
+        if(WaitForDetour(t.End.HasValue,r.Vendor))return;
         var am=ActionManager.Instance();
         if(am==null || am->AnimationLock>0)return;
         if(client!.TerritoryType!=r.Territory)
@@ -160,7 +161,9 @@ internal sealed partial class Feature
         if(!path.IsCompletedSuccessfully || !NativePathSafe(me.Position,t.Destination,path.Result))
         { t.Next=now+1000;return; }
         t.End=path.Result[^1];
-        if(!nav.Follow(path.Result,t.Flying)){RefuseVendor(r,"Vendor route rejected. "+nav.Status);return;}
+        if(!nav.FollowRecoverable(path.Result,t.Flying,allowFlight:UseWorkshopFlight,
+                validateDetour:(start,detour)=>NativePathSafe(start,t.Destination,detour)))
+        {RefuseVendor(r,"Vendor route rejected. "+nav.Status);return;}
         t.Next=now+500;
     }
 

@@ -1,5 +1,9 @@
 # Sentinel Workshop
 
+## Workshop 0.4.0.5
+
+Built-in gathering, vendor trips and optional monster approaches can detour around obstacles, then mount and fly if travel preferences, the area and the character permit it. Appraiser and scrip desk walks stay on the ground. Workshop keeps the original time limits and rechecks the target before interacting.
+
 ## Workshop 0.4.0.1
 
 - Per-order limits follow the entire Leves handoff, including resumed orders and additional products in the same batch.
@@ -99,7 +103,7 @@ The planner expands live recipe rows, including shards, crystals and clusters. I
 |---|---|
 | Storage | Sentinel Inventory supplies remembered locations. Open the appropriate saddlebag or select the retainer and open its inventory at a bell. Storage locates visible bells. The optional retrieval switch allows live whole-stack moves into empty bag slots. The source, destination and bag delta all have to match. Split oversized stacks manually. Equipment, armoury, crystals, modified gear and uncertain containers stay manual. |
 | Gathering and fishing | The selected provider handles supported shortages. GatherBuddy receives an exclusive temporary list of absolute bag targets excluding retainers. Its own settings control routes, gearsets, GP, gathering skills, timed windows, movement and fishing. Workshop verifies the matching completed run and rereads inventory. |
-| Monster farming | Select a mapped ingredient and monster, verify the location, enter a combat job and hostile PvE action IDs in priority order, then enable local combat. Travel to the mapped area first. Workshop checks nearby matching, targetable, unengaged combatants. Optional MappingTheRealm ground approaches stop on failure. The player handles cross-zone travel and complex rotations. |
+| Monster farming | Select a mapped ingredient and monster, verify the location, enter a combat job and hostile PvE action IDs in priority order, then enable local combat. Travel to the mapped area first. Workshop checks nearby matching, targetable, unengaged combatants. Optional MappingTheRealm approaches start on foot and can recover blocked routes before stopping. The player handles cross-zone travel and complex rotations. |
 | Companion | Enable Gysahl Greens and optionally choose a stance. Workshop checks the companion timer and inventory, attempts a summon when permitted and waits for confirmation. Configure whether to continue alone. |
 | Vendor ingredients | Select Exchange on the material and authorize a matching shopping entry with the Order ingredient trigger, correct currency, quantity, spending limit and reserve. Enable approved material requests and set a total gil budget. |
 | Inn travel | Lifestream's local inn shortcut supports a preferred location and optional alternative. Workshop checks arrival independently. Unknown rooms, interruptions or timeouts stop progress. |

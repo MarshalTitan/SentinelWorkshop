@@ -204,7 +204,7 @@ internal sealed partial class Feature
                 .OrderBy(p=>Vector3.DistanceSquared(me.Position,p));
             r.Search=[..exact,..NodeLocations.SearchProbes(data!,site.Base)];
         }
-        if (!condition[Mounted])
+        if (!condition[Mounted] && !nav.RecoveringObstacle)
         {
             uint effect=site.Job==16?225u:217u;
             if (!me.StatusList.Any(s=>s.StatusId==effect))

@@ -43,6 +43,21 @@ internal sealed partial class Feature
     private bool UseWorkshopFlight => nav.TravelPreferences.UseFlight!=false &&
         (!nav.Optimization.Enabled || nav.Optimization.PreferFlight);
 
+    // Check the route and its deadline first. Core retains the original endpoint
+    // while detouring, including any landing and dismount before interaction.
+    private bool WaitForDetour(bool sent,string destination)
+    {
+        if (!sent) return false;
+        if (nav.Owns && nav.RecoveringObstacle)
+        {
+            Status("Navigating around an obstacle · "+destination);
+            return true;
+        }
+        if (nav.Owns || !nav.ObstacleBlocked) return false;
+        Stop("No safe detour to "+destination+". Check the route before restarting.");
+        return true;
+    }
+
     private bool ShouldMountForTrip(float distance)
     {
         if (nav.TravelPreferences.UseMount==false) return false;
@@ -115,6 +130,9 @@ internal sealed partial class Feature
         { Stop("Another controller took over navigation.");return; }
         IGameObject? point=NativePoint(r);
         if (r.Node!=0 && point is not {IsTargetable:true}) { SkipNativePoint(r,now);return; }
+        if (movingNow && now>r.MoveLimit)
+        { Stop("Gathering route timed out. Check movement and terrain.");return; }
+        if (WaitForDetour(r.Endpoint.HasValue,r.Site.Area)) return;
         if (point==null)
         {
             point=objects!.Where(x=>x.ObjectKind==ObjectKind.GatheringPoint && x.Address!=0 &&
@@ -145,11 +163,7 @@ internal sealed partial class Feature
             Status($"Opening {Job(r.Site.Job)} node · {catalog.Name(r.Item)}");
             return;
         }
-        if (movingNow)
-        {
-            if (now>r.MoveLimit) Stop("Gathering route timed out. Check movement and terrain.");
-            return;
-        }
+        if (movingNow) return;
         if (r.Endpoint is {} endpoint)
         {
             r.Endpoint=null;
@@ -168,7 +182,8 @@ internal sealed partial class Feature
             if (Vector3.Distance(position,r.Start)>4f || r.Flying && !condition![Mounted])
             { Stop("Position changed while calculating the gathering route.");return; }
             r.Endpoint=pending.Result[^1];
-            if (!nav.Follow(pending.Result,r.Flying))
+            if (!nav.FollowRecoverable(pending.Result,r.Flying,allowFlight:UseWorkshopFlight,
+                    validateDetour:(start,detour)=>NativePathSafe(start,r.Destination,detour)))
             { Stop("Gathering route rejected. "+nav.Status); return; }
             r.Next=now+400;r.MoveLimit=now+150000;
             return;

@@ -21,6 +21,9 @@ public sealed partial class Journal
 
 internal static class FarmGuard
 {
+    internal static bool CanRecover(bool approach,bool leaseHeld,bool routeOwned,bool combat,ulong target) =>
+        approach && leaseHeld && routeOwned && !combat && target!=0;
+
     internal static bool Summon(bool requested, float time, int count, bool attempted) =>
         requested && time==0 && count>0 && !attempted;
     internal static bool Complete(int now, int target) => target>0 && now>=target;
@@ -305,12 +308,17 @@ internal sealed partial class Feature
             huntPrev=count; progressAt=now; SaveSoon();
         }
         if (FarmGuard.Complete(count,huntTarget)) { CancelHunt(); dirty=true; Status("Drops verified"); return; }
+        bool recovering=walking && nav.RecoveringObstacle;
+        if (recovering && !FarmGuard.CanRecover(j.Approach,travelHeld && lease.IsHeld,nav.Owns,
+                condition![ConditionFlag.InCombat],mobId))
+        { Stop("Hunt detour interrupted. Check the target, combat and movement ownership."); return; }
         if (!stock.Space(j.Reserve) || client!.MapId!=huntMap || player!.ClassJob.RowId!=j.CombatJob ||
-            now-huntAt > j.Minutes*60000L || attempts>=j.MaxKills || condition![ConditionFlag.Mounted])
+            now-huntAt > j.Minutes*60000L || attempts>=j.MaxKills ||
+            !recovering && (condition![ConditionFlag.Mounted] || condition[ConditionFlag.InFlight]))
         { Stop("Farming limit reached, job changed, mounted or inventory full."); return; }
         if (now<huntNext) return;
         huntNext=now+450;
-        if (!CompanionTick(j)) return;
+        if (!recovering && !CompanionTick(j)) return;
         var local=objects!.LocalPlayer!;
         IBattleNpc? mob = mobId==0 ? null : objects.SearchById(mobId) as IBattleNpc;
         if (mobId!=0 && (mob==null || mob.IsDead || mob.CurrentHp==0 || !mob.IsTargetable || mob.NameId!=huntName))
@@ -329,6 +337,14 @@ internal sealed partial class Feature
         }
         if (mob.StatusFlags.HasFlag(StatusFlags.InCombat) && !condition![ConditionFlag.InCombat])
         { StopWalking(); mobId=0; return; }
+        if (recovering)
+        {
+            // Only the short approach watchdog yields. Farm limits, stock and
+            // ownership checks still apply while Core reaches the ground.
+            approachAt=now;
+            Status("Navigating around an obstacle on the way to the target.");
+            return;
+        }
         int range=Math.Clamp(j.Range,2,22);
         float distance=Vector3.Distance(local.Position,mob.Position)-mob.HitboxRadius-local.HitboxRadius;
         if (distance>range)

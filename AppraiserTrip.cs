@@ -230,6 +230,7 @@ internal sealed partial class Feature
         bool movingNow=nav.Owns;
         if (nav.Busy && !movingNow || movingNow && !OwnsDeskPath(deskWalk,nav.Waypoints))
         { Stop("Another route has taken over navigation."); return; }
+        if (WaitForDetour(deskWalk!=null,DeskName)) return;
         if (Vector3.Distance(position,deskPosition)<=5f && NearbyDesk(DeskNpc) is {IsTargetable:true} npc &&
             Vector3.Distance(position,npc.Position)<=3.8f)
         {
@@ -267,7 +268,9 @@ internal sealed partial class Feature
         { Stop("No verified ground route to "+DeskName+"."); return; }
         var path=deskPath.Result;
         CancelDeskQuery(); deskWalk=path;
-        if (!nav.Follow(path,false)) { Stop(DeskName+" route rejected. "+nav.Status); return; }
+        if (!nav.FollowRecoverable(path,false,allowFlight:false,
+                validateDetour:(start,detour)=>ValidDeskPath(start,deskPosition,detour)))
+        { Stop(DeskName+" route rejected. "+nav.Status); return; }
         deskNext=now+350;
     }
 

@@ -59,6 +59,13 @@ internal static class NativeGatherTests
         Check(Feature.NativePathSafe(Vector3.Zero,end,[new(6,0,2),end]) &&
             !Feature.NativePathSafe(Vector3.Zero,end,[Vector3.Zero]) &&
             !Feature.NativePathSafe(Vector3.Zero,end,[new(float.NaN,0,0),end]),"reject partial and non-finite paths");
+        var via=new Vector3(-15,0,5);
+        var bend=new Vector3(1988,0,5);
+        var goal=new Vector3(0,0,5);
+        Check(Feature.NativePathSafe(via,goal,[bend,goal]) &&
+            !Feature.NativePathSafe(Vector3.Zero,goal,[via,bend,goal]),"both detour legs share the route length limit");
+        Check(!Feature.NativePathSafe(Vector3.Zero,end,Enumerable.Repeat(end,4097).ToList()),
+            "reject oversized gathering and vendor detours");
         Console.WriteLine($"Native gathering · {checks} checks passed");
     }
 }

@@ -111,6 +111,12 @@ Require(transfer.Verified(13,0,2,4) && !transfer.Verified(13,2,2,4) && !transfer
 Require(DropTable.All.Length>1000 && DropTable.All.All(x=>x.Item>0 && x.Level>0 && x.Map>0),"drop data");
 Require(FarmGuard.Summon(true,0,1,false) && !FarmGuard.Summon(true,1,1,false) && !FarmGuard.Summon(true,0,0,false) && !FarmGuard.Summon(true,0,1,true),"companion only when needed");
 Require(FarmGuard.Complete(9,9) && !FarmGuard.Complete(8,9) && FarmGuard.Increase(10,8,9)==1,"stop at required loot");
+Require(FarmGuard.CanRecover(true,true,true,false,42),"active owned approach can recover");
+Require(!FarmGuard.CanRecover(false,true,true,false,42),"disabled approach stops a detour");
+Require(!FarmGuard.CanRecover(true,false,true,false,42),"lost workflow lease stops a detour");
+Require(!FarmGuard.CanRecover(true,true,false,false,42),"lost movement control stops a detour");
+Require(!FarmGuard.CanRecover(true,true,true,true,42),"combat stops a detour");
+Require(!FarmGuard.CanRecover(true,true,true,false,0),"a detour requires an existing target");
 var w=new Wish{Item=100, Shop=1, Currency=1, Cost=3, Quantity=50, Limit=150, Enabled=true};
 Require(w.Next(100,151)==50,"50 consumables regardless of ownership");
 Require(w.Next(0,149)==0 && w.Next(0,150,4)==4,"exact quantity");
